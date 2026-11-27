@@ -31,10 +31,9 @@
 #' @param samples Data frame or NULL. Stacked sample data with `curve_id`
 #'   and the response column (on the raw measurement scale).
 #' @param blanks Data frame or NULL. Blank well data with `curve_id` and
-#'   the response column (on the fitting scale). When supplied, blanks are
-#'   passed to Stan to anchor the lower asymptote via a separate likelihood
-#'   term, and are stored in each per-curve `calibration_result$blanks`
-#'   slot for downstream QA. Default NULL.
+#'   the response column (on the fitting scale). Stored in each per-curve
+#'   `calibration_result$blanks` slot for QA and plotting only — not used
+#'   in fitting (same as curveRfreq). Default NULL.
 #' @param response_var Character. Name of the response column.
 #' @param model_names Character vector. Models to fit.
 #'   Default `c("logistic4", "gompertz4")`.
@@ -240,7 +239,6 @@ fit_calibration_bayes <- function(standards,
       priors            = priors,
       model_family      = fam,
       curve_id_map      = curve_id_map,
-      blanks            = blanks,
       use_heteroscedastic_noise = use_heteroscedastic_noise
     )
 

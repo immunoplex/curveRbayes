@@ -189,7 +189,7 @@ extract_curve_params <- function(bayes_fit, curve_idx = 1L,
 # Population/noise scalar term names in the draws = columns that are NOT
 # plate-indexed ("[..]"), NOT non-centered auxiliaries (raw_*), and NOT
 # posterior bookkeeping (.chain/.iteration/.draw, lp__). Auto-discovers the
-# exact .stan parameters{} scalars (mu_*, sigma_*, sigma_obs, nu, sigma_blank,
+# exact .stan parameters{} scalars (mu_*, sigma_*, sigma_obs, nu,
 # log_sigma0, log_sigma_slope) for whichever model was fitted.
 .population_terms <- function(draws) {
   nm <- names(draws)

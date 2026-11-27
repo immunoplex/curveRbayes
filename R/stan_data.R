@@ -15,9 +15,6 @@
 #' @param model_family Character. One of the curveRcore model names.
 #' @param curve_id_map Named integer vector mapping curve_id values to
 #'   1-based Stan indices.
-#' @param blanks Data frame or NULL. Blank well data. Must contain `curve_id`
-#'   and the response column (on the fitting scale). Passed directly to Stan
-#'   to anchor the lower asymptote.
 #' @param use_heteroscedastic_noise Logical. If TRUE, passes
 #'   `use_heteroscedastic_noise = 1L` to Stan, enabling the power-of-mean
 #'   noise model `sigma_i = exp(log_sigma0 + log_sigma_slope * log(|mu_i|))`.
@@ -34,7 +31,6 @@ build_stan_data <- function(standards,
                             priors,
                             model_family = "logistic4",
                             curve_id_map,
-                            blanks = NULL,
                             use_heteroscedastic_noise = FALSE,
                             grainsize = 1L) {
 
@@ -45,25 +41,6 @@ build_stan_data <- function(standards,
   all_idx   <- as.integer(curve_id_map[as.character(standards$curve_id)])
 
   N_obs <- length(all_y)
-
-  # ── Blank data ──
-  if (!is.null(blanks) && nrow(blanks) > 0 &&
-      response_variable %in% names(blanks) &&
-      "curve_id" %in% names(blanks)) {
-    blank_idx      <- as.integer(curve_id_map[as.character(blanks$curve_id)])
-    blank_response <- blanks[[response_variable]]
-    # Drop blanks with an unmapped curve_id OR an NA response. NA responses
-    # (e.g. missing blank-well MFI) must never reach Stan -- a single NA in
-    # blank_response aborts the whole fit. (KNOWN ISSUE, cloneB ipv1/IgG2.)
-    valid          <- !is.na(blank_idx) & !is.na(blank_response)
-    blank_idx      <- blank_idx[valid]
-    blank_response <- blank_response[valid]
-    N_blanks       <- length(blank_response)
-  } else {
-    N_blanks       <- 0L
-    blank_idx      <- integer(0)
-    blank_response <- numeric(0)
-  }
 
   stan_data <- list(
     N_obs       = N_obs,
@@ -80,11 +57,6 @@ build_stan_data <- function(standards,
     prior_d_sigma     = priors$prior_d_sigma,
     prior_log_b_mu    = priors$prior_log_b_mu,
     prior_log_b_sigma = priors$prior_log_b_sigma,
-
-    # Blank data (may be empty)
-    N_blanks        = N_blanks,
-    blank_plate_idx = blank_idx,
-    blank_response  = blank_response,
 
     # Noise model switch
     use_heteroscedastic_noise = as.integer(use_heteroscedastic_noise),

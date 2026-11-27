@@ -59,10 +59,6 @@ data {
   real prior_c_mu;
   real<lower=0> prior_c_sigma;
 
-  int<lower=0> N_blanks;
-  array[N_blanks] int<lower=1, upper=N_plates> blank_plate_idx;
-  vector[N_blanks] blank_response;
-
   // Noise model switch: 0 = homoscedastic, 1 = heteroscedastic (CDAN)
   int<lower=0, upper=1> use_heteroscedastic_noise;
   // Heteroscedastic priors (used only when use_heteroscedastic_noise = 1)
@@ -89,7 +85,6 @@ parameters {
 
   real<lower=0> sigma_obs;
   real<lower=2> nu;
-  real<lower=0> sigma_blank;
   // Heteroscedastic noise parameters (estimated always; used in likelihood
   // only when use_heteroscedastic_noise = 1)
   real log_sigma0;
@@ -126,7 +121,6 @@ model {
 
   sigma_obs ~ normal(0, prior_a_sigma);
   nu ~ gamma(2, 0.1);
-  sigma_blank ~ normal(0, prior_a_sigma);
 
   // Heteroscedastic noise parameters — always given priors so the
   // sampler stays well-behaved regardless of the switch value.
@@ -140,8 +134,6 @@ model {
                        use_heteroscedastic_noise, sigma_obs,
                        log_sigma0, log_sigma_slope, nu);
 
-  if (N_blanks > 0)
-    blank_response ~ student_t(nu, a[blank_plate_idx], sigma_blank);
 }
 
 generated quantities {

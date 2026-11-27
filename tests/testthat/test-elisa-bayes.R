@@ -88,7 +88,7 @@ test_that("ELISA Stan data builds correctly for subset of plates", {
   expect_equal(sdata$N_plates, 3)
   expect_equal(sdata$N_obs, nrow(std_sub))
   expect_true(all(sdata$plate_idx %in% 1:3))
-  expect_equal(sdata$N_blanks, 0L)
+  expect_false(any(c("N_blanks", "blank_plate_idx", "blank_response") %in% names(sdata)))
 })
 
 
