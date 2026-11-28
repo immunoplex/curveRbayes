@@ -37,7 +37,7 @@ rose ("losing the low responses").
   (`sigma_add`, `cv` under constant noise; `sigma_obs` under `add_prop`);
   the draws keep them. `summary_table_bayes()`'s `noise_mode` column now holds
   the noise model name.
-* Requires curveRcore 0.8.0 (development version 0.7.1.9000).
+* Requires curveRcore 0.8.0.
 
 # curveRbayes 0.5.2
 
