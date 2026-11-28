@@ -17,7 +17,7 @@ Description: Bayesian hierarchical standard curve fitting for
 URL: https://github.com/immunoplex/curveRbayes,
         https://immunoplex.github.io/curveRbayes
 BugReports: https://github.com/immunoplex/curveRbayes/issues
-Remotes: immunoplex/curveRcore, stan-dev/cmdstanr
+Remotes: immunoplex/curveRcore@response-offset-noise-model, stan-dev/cmdstanr
 Imports: curveRcore (>= 0.7.1.9000), cmdstanr, posterior, loo (>= 2.7.0),
         stats
 Suggests: testthat (>= 3.0.0), knitr, rmarkdown, bayesplot, dplyr,
