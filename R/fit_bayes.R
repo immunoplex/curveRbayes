@@ -189,8 +189,8 @@ extract_curve_params <- function(bayes_fit, curve_idx = 1L,
 # Population/noise scalar term names in the draws = columns that are NOT
 # plate-indexed ("[..]"), NOT non-centered auxiliaries (raw_*), and NOT
 # posterior bookkeeping (.chain/.iteration/.draw, lp__). Auto-discovers the
-# exact .stan parameters{} scalars (mu_*, sigma_*, sigma_obs, nu, sigma_blank,
-# log_sigma0, log_sigma_slope) for whichever model was fitted.
+# exact .stan parameters{} scalars (mu_*, sigma_*, sigma_obs, nu,
+# sigma_add, cv) for whichever model was fitted.
 .population_terms <- function(draws) {
   nm <- names(draws)
   meta    <- nm %in% c(".chain", ".iteration", ".draw", ".draw_id") | nm == "lp__"
@@ -209,6 +209,11 @@ extract_curve_params <- function(bayes_fit, curve_idx = 1L,
 extract_population_summary <- function(bayes_fit, probs = c(0.025, 0.5, 0.975)) {
   draws <- bayes_fit$draws
   terms <- .population_terms(draws)
+  # Noise terms the likelihood did not use are prior-only draws: leave them out
+  # of the summary (they stay in the draws, which consumers select by term).
+  unused <- if (isTRUE(bayes_fit$stan_data$noise_model == 1L)) "sigma_obs"
+            else c("sigma_add", "cv")
+  terms <- setdiff(terms, unused)
   if (length(terms) == 0L) return(data.frame())
   rows <- lapply(terms, function(t) {
     v  <- as.numeric(draws[[t]])

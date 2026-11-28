@@ -8,11 +8,10 @@
 # When fixed_a is supplied, the prior on a is tightened to act as a
 # Bayesian soft constraint.
 #
-# Heteroscedastic noise priors (for use_heteroscedastic_noise = 1):
-#   log_sigma0     — intercept of log(sigma) vs log(|mu|) line.
-#                    Initialised from the observed residual SD.
-#   log_sigma_slope — slope. Prior centred on 1 (proportional noise)
-#                    with SD 0.5 to allow sub- or super-proportional noise.
+# Additive + proportional noise priors (noise_model = "add_prop"):
+#   sigma_add — additive SD in RAW response units, half-normal with scale
+#               10% of the raw response range (weakly informative).
+#   cv        — proportional part (fraction), half-normal(0, 0.2).
 # =============================================================================
 
 
@@ -29,15 +28,17 @@
 #'   fitting scale).
 #' @param model_family Character. One of the curveRcore model names.
 #'   Default `"logistic4"`.
+#' @param is_log_response Logical. Whether the response column is log10; used
+#'   to put the `sigma_add` prior scale in raw response units. Default TRUE.
 #'
 #' @return Named list of hyperprior values matching the Stan `data` block,
-#'   including `prior_log_sigma0_mu`, `prior_log_sigma0_sigma`,
-#'   `prior_log_sigma_slope_mu`, and `prior_log_sigma_slope_sigma` for
-#'   the heteroscedastic noise path.
+#'   including `prior_sigma_add_scale` and `prior_cv_scale` for the additive +
+#'   proportional noise model.
 #' @export
 compute_dynamic_priors <- function(data, response_variable,
                                    fixed_a = NULL,
-                                   model_family = "logistic4") {
+                                   model_family = "logistic4",
+                                   is_log_response = TRUE) {
 
   y <- data[[response_variable]]
   y <- y[is.finite(y)]
@@ -78,18 +79,12 @@ compute_dynamic_priors <- function(data, response_variable,
   prior_log_g_sd       <- 0.5
   prior_log_g_plate_sd <- 0.3
 
-  # ── Heteroscedastic noise priors ──
-  # log_sigma0: intercept of log(sigma) ~ log(|mu|) line.
-  # Anchored to log of a robust estimate of the residual SD.
-  # We use the IQR / 1.35 of y as a scale-invariant noise estimate.
-  y_noise_est <- max(stats::IQR(y) / 1.35, 1e-6)
-  prior_log_sigma0_mu    <- log(y_noise_est * 0.3)  # expect noise < IQR
-  prior_log_sigma0_sigma <- 1.5                       # wide — data will dominate
-
-  # log_sigma_slope: 1 = proportional noise (CV constant), 0 = additive,
-  # 2 = strongly heteroscedastic. Prior centred on 1, SD = 0.5.
-  prior_log_sigma_slope_mu    <- 1.0
-  prior_log_sigma_slope_sigma <- 0.5
+  # ── Additive + proportional noise priors ──
+  # sigma_add is in raw response units: scale = 10% of the raw response range.
+  # cv: half-normal(0, 0.2) — immunoassay CVs are typically 2-20%.
+  y_raw <- if (isTRUE(is_log_response)) 10^y else y
+  prior_sigma_add_scale <- max(0.1 * diff(range(y_raw)), 1e-6)
+  prior_cv_scale        <- 0.2
 
   priors <- list(
     prior_a_mu         = prior_a_mu,
@@ -98,12 +93,10 @@ compute_dynamic_priors <- function(data, response_variable,
     prior_d_sigma      = prior_d_sigma,
     prior_log_b_mu     = prior_log_b_mu,
     prior_log_b_sigma  = prior_log_b_sigma,
-    # Heteroscedastic noise hypers (always included; used by Stan
-    # when use_heteroscedastic_noise = 1)
-    prior_log_sigma0_mu         = prior_log_sigma0_mu,
-    prior_log_sigma0_sigma      = prior_log_sigma0_sigma,
-    prior_log_sigma_slope_mu    = prior_log_sigma_slope_mu,
-    prior_log_sigma_slope_sigma = prior_log_sigma_slope_sigma
+    # Additive + proportional noise hypers (always included; the likelihood
+    # uses them only when noise_model = "add_prop")
+    prior_sigma_add_scale = prior_sigma_add_scale,
+    prior_cv_scale        = prior_cv_scale
   )
 
   # c-parameter priors differ by family

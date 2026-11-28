@@ -1,4 +1,21 @@
 functions {
+  // Observation-noise SD on the fitting scale (same as curveRcore::noise_sd()).
+  //   noise_model 0: constant, sigma_obs.
+  //   noise_model 1: additive + proportional on the raw mean,
+  //     sigma_raw^2 = sigma_add^2 + (cv * mu_raw)^2. On a log10 response
+  //     mu_raw = 10^mu and sigma = sigma_raw / (mu_raw * ln 10) (delta method),
+  //     evaluated on the log scale so it can neither overflow nor reach 0.
+  real obs_sigma(real mu, int noise_model, int is_log,
+                 real sigma_obs, real sigma_add, real cv) {
+    if (noise_model == 0) return sigma_obs;
+    if (is_log) {
+      real lm = mu * log(10);
+      return exp(0.5 * log_sum_exp(2 * log(sigma_add), 2 * (log(cv) + lm))
+                 - lm - log(log(10)));
+    }
+    return sqrt(square(sigma_add) + square(cv * mu));
+  }
+
   // Partial log-likelihood over the observation slice [start, end]. reduce_sum
   // shards the sum across TBB threads within a chain; with threads_per_chain = 1
   // it runs as a single serial loop with negligible overhead, so it is safe as a
@@ -6,21 +23,15 @@ functions {
   real partial_sum_ll(array[] real y_slice, int start, int end,
                       array[] int plate_idx, vector x,
                       vector a, vector d, vector b, vector c_par, vector g,
-                      int use_het, real sigma_obs,
-                      real log_sigma0, real log_sigma_slope, real nu) {
+                      int noise_model, int is_log, real sigma_obs,
+                      real sigma_add, real cv, real nu) {
     real lp = 0;
     for (n in 1:(end - start + 1)) {
       int i = start + n - 1;
       int p = plate_idx[i];
       real inner = 1.0 + g[p] * exp(-b[p] * (x[i] - c_par[p]));
       real mu_i = a[p] + (d[p] - a[p]) * pow(inner, -1.0 / g[p]);
-      real sigma_i;
-      if (use_het) {
-        real log_abs_mu = log(abs(mu_i) + 1e-10);
-        sigma_i = exp(log_sigma0 + log_sigma_slope * log_abs_mu);
-      } else {
-        sigma_i = sigma_obs;
-      }
+      real sigma_i = obs_sigma(mu_i, noise_model, is_log, sigma_obs, sigma_add, cv);
       lp += student_t_lpdf(y_slice[n] | nu, mu_i, sigma_i);
     }
     return lp;
@@ -39,10 +50,11 @@ functions {
 //   - loglogistic5 uses Richards/generalised-logistic asymmetry
 // Both reduce to the 4PL when g = 1.
 //
-// Noise model (controlled by use_heteroscedastic_noise):
-//   0 = homoscedastic:     sigma_i = sigma_obs   (constant)
-//   1 = heteroscedastic:   sigma_i = exp(log_sigma0 + log_sigma_slope * log(|mu_i|))
-//                          (power-of-mean; CDAN as in O'Malley 2008)
+// Noise model (data: noise_model):
+//   0 = constant:              sigma_i = sigma_obs
+//   1 = additive+proportional: sigma_raw = sqrt(sigma_add^2 + (cv * mu_raw)^2),
+//       converted to the log10 scale by the delta method when is_log_response.
+//   See obs_sigma() and curveRcore::noise_sd().
 
 data {
   int<lower=1> N_obs;
@@ -63,17 +75,11 @@ data {
   real<lower=0> prior_log_g_sd;
   real<lower=0> prior_log_g_plate_sd;
 
-  int<lower=0> N_blanks;
-  array[N_blanks] int<lower=1, upper=N_plates> blank_plate_idx;
-  vector[N_blanks] blank_response;
-
-  // Noise model switch: 0 = homoscedastic, 1 = heteroscedastic (CDAN)
-  int<lower=0, upper=1> use_heteroscedastic_noise;
-  // Heteroscedastic priors (used only when use_heteroscedastic_noise = 1)
-  real prior_log_sigma0_mu;
-  real<lower=0> prior_log_sigma0_sigma;
-  real prior_log_sigma_slope_mu;
-  real<lower=0> prior_log_sigma_slope_sigma;
+  // Noise model: 0 = constant (sigma_obs), 1 = additive + proportional
+  int<lower=0, upper=1> noise_model;
+  int<lower=0, upper=1> is_log_response;
+  real<lower=0> prior_sigma_add_scale;   // raw response units
+  real<lower=0> prior_cv_scale;          // fraction
 }
 
 parameters {
@@ -96,11 +102,10 @@ parameters {
 
   real<lower=0> sigma_obs;
   real<lower=2> nu;
-  real<lower=0> sigma_blank;
-  // Heteroscedastic noise parameters — always estimated, used in
-  // likelihood only when use_heteroscedastic_noise = 1.
-  real log_sigma0;
-  real log_sigma_slope;
+  // Additive + proportional noise terms: always declared (prior-only when
+  // noise_model = 0), so the parameter set is the same for both models.
+  real<lower=0> sigma_add;
+  real<lower=0> cv;
 }
 
 transformed parameters {
@@ -138,22 +143,19 @@ model {
 
   sigma_obs ~ normal(0, prior_a_sigma);
   nu ~ gamma(2, 0.1);
-  sigma_blank ~ normal(0, prior_a_sigma);
 
-  // Heteroscedastic noise parameters — always given priors.
-  log_sigma0       ~ normal(prior_log_sigma0_mu,     prior_log_sigma0_sigma);
-  log_sigma_slope  ~ normal(prior_log_sigma_slope_mu, prior_log_sigma_slope_sigma);
+  // Additive + proportional noise terms (prior-only when noise_model = 0).
+  sigma_add ~ normal(0, prior_sigma_add_scale);
+  cv        ~ normal(0, prior_cv_scale);
 
   // curveRcore loglogistic5:
   //   y = a + (d - a) * (1 + g * exp(-b * (x - c)))^(-1/g)
   // Likelihood, threaded within-chain via reduce_sum (see functions block).
   target += reduce_sum(partial_sum_ll, y, grainsize,
                        plate_idx, x, a, d, b, c_par, g,
-                       use_heteroscedastic_noise, sigma_obs,
-                       log_sigma0, log_sigma_slope, nu);
+                       noise_model, is_log_response, sigma_obs,
+                       sigma_add, cv, nu);
 
-  if (N_blanks > 0)
-    blank_response ~ student_t(nu, a[blank_plate_idx], sigma_blank);
 }
 
 generated quantities {
@@ -164,13 +166,7 @@ generated quantities {
     int p = plate_idx[i];
     real inner = 1.0 + g[p] * exp(-b[p] * (x[i] - c_par[p]));
     real mu_val = a[p] + (d[p] - a[p]) * pow(inner, -1.0 / g[p]);
-    real sigma_i;
-    if (use_heteroscedastic_noise) {
-      real log_abs_mu = log(abs(mu_val) + 1e-10);
-      sigma_i = exp(log_sigma0 + log_sigma_slope * log_abs_mu);
-    } else {
-      sigma_i = sigma_obs;
-    }
+    real sigma_i = obs_sigma(mu_val, noise_model, is_log_response, sigma_obs, sigma_add, cv);
     y_pred[i]  = student_t_rng(nu, mu_val, sigma_i);
     log_lik[i] = student_t_lpdf(y[i] | nu, mu_val, sigma_i);
   }

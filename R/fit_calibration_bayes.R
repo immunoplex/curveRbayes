@@ -31,10 +31,9 @@
 #' @param samples Data frame or NULL. Stacked sample data with `curve_id`
 #'   and the response column (on the raw measurement scale).
 #' @param blanks Data frame or NULL. Blank well data with `curve_id` and
-#'   the response column (on the fitting scale). When supplied, blanks are
-#'   passed to Stan to anchor the lower asymptote via a separate likelihood
-#'   term, and are stored in each per-curve `calibration_result$blanks`
-#'   slot for downstream QA. Default NULL.
+#'   the response column (on the fitting scale). Stored in each per-curve
+#'   `calibration_result$blanks` slot for QA and plotting only — not used
+#'   in fitting (same as curveRfreq). Default NULL.
 #' @param response_var Character. Name of the response column.
 #' @param model_names Character vector. Models to fit.
 #'   Default `c("logistic4", "gompertz4")`.
@@ -64,22 +63,31 @@
 #' @param compute_all_grids Logical. If TRUE, compute precision
 #'   grids for every converged model. Required for eligibility gating
 #'   when more than one model is fitted. Default FALSE.
-#' @param use_heteroscedastic_noise Logical. If TRUE, the Stan models use
-#'   a power-of-mean variance function
-#'   `sigma_i = exp(log_sigma0 + log_sigma_slope * log(|mu_i|))` in the
-#'   likelihood, and the same sigma_i is injected when generating the
-#'   CDAN noisy observations in `predict_grid_bayes()`. This restores the
-#'   O'Malley (2008) CDAN precision profile interpretation. If FALSE
-#'   (default), a constant `sigma_obs` is used and the precision profiles
-#'   reflect posterior-predictive uncertainty driven mainly by inverse-
-#'   curve geometry.
+#' @param noise_model Character. Observation-noise model of the likelihood:
+#'   `"constant"` (default; one `sigma_obs` on the fitting scale) or
+#'   `"add_prop"` (additive + proportional on the raw mean,
+#'   \eqn{\sigma^2 = \sigma_{add}^2 + (CV \mu)^2}, converted to the log scale
+#'   by the delta method; see [curveRcore::noise_sd()]). `sigma_add` and `cv`
+#'   are pooled across the plates of the fit. The same model is injected when
+#'   generating the measurement-noise draws of the precision profile and the
+#'   samples. `add_prop` suits absorbance (ELISA), where a constant SD on the
+#'   raw scale over-weights the top and a constant SD on the log scale
+#'   over-weights the bottom.
+#' @param response_adjustment List from [curveRcore::compute_response_adjustment()]
+#'   (as returned in `preprocess_standards()$response_adjustment`) or NULL.
+#'   Applied to the samples so they share the standards' response axis (blank
+#'   value, offset for values <= 0); recorded in `meta$response_offset`. NULL
+#'   keeps the legacy sample transform.
+#' @param use_heteroscedastic_noise Deprecated. The power-of-mean noise term it
+#'   enabled was undefined on a log10 response and has been removed; `TRUE` is
+#'   mapped to `noise_model = "add_prop"` with a warning.
 #' @param include_measurement_error Logical. Default TRUE. Selects the SINGLE
 #'   variance definition used by BOTH the precision grid and the per-sample
 #'   pcov, so sample points lie on the profile. TRUE injects observation noise
 #'   before back-calculation (measurement / CDAN precision — the classical
 #'   immunoassay precision profile). FALSE inverts a fixed reference response
 #'   across the posterior (curve/parameter uncertainty only). The noise MODEL
-#'   used when TRUE is chosen by `use_heteroscedastic_noise`. See
+#'   used when TRUE is chosen by `noise_model`. See
 #'   `predict_bayes.R` and UNDERSTANDING_precision_and_measurement_error.md.
 #' @param decision_cutoff Numeric or NULL. Dilution-corrected concentration
 #'   for each sample's `p_below_cutoff` (probability its concentration is below
@@ -120,7 +128,9 @@ fit_calibration_bayes <- function(standards,
                                   n_draws_predict = 500L,
                                   n_draws_ensemble = 260L,
                                   compute_all_grids = FALSE,
-                                  use_heteroscedastic_noise = FALSE,
+                                  noise_model = "constant",
+                                  response_adjustment = NULL,
+                                  use_heteroscedastic_noise = NULL,
                                   include_measurement_error = TRUE,
                                   decision_cutoff = NULL,
                                   run_loo = NULL,
@@ -143,6 +153,13 @@ fit_calibration_bayes <- function(standards,
     if (!(response_var %in% names(blanks)))
       stop("response_var '", response_var, "' not found in blanks")
   }
+
+  if (isTRUE(use_heteroscedastic_noise)) {
+    warning("use_heteroscedastic_noise is deprecated (the power-of-mean term was ",
+            "removed); using noise_model = \"add_prop\"", call. = FALSE)
+    noise_model <- "add_prop"
+  }
+  noise_model <- curveRcore::check_noise_model(noise_model)
 
   # ── 1b. Bayesian single-plate (unpooled) mode ──────────────────────────────
   # When enabled, fit each plate independently (N_plates = 1, no cross-plate
@@ -174,7 +191,8 @@ fit_calibration_bayes <- function(standards,
           adapt_delta = adapt_delta, seed = seed,
           n_draws_predict = n_draws_predict, n_draws_ensemble = n_draws_ensemble,
           compute_all_grids = compute_all_grids,
-          use_heteroscedastic_noise = use_heteroscedastic_noise,
+          noise_model = noise_model,
+          response_adjustment = response_adjustment,
           include_measurement_error = include_measurement_error,
           decision_cutoff = decision_cutoff,
           run_loo = run_loo, persist_draws = persist_draws,
@@ -231,7 +249,8 @@ fit_calibration_bayes <- function(standards,
       data              = standards,
       response_variable = response_var,
       fixed_a           = fixed_a,
-      model_family      = fam
+      model_family      = fam,
+      is_log_response   = is_log_response
     )
 
     sdata <- build_stan_data(
@@ -240,8 +259,8 @@ fit_calibration_bayes <- function(standards,
       priors            = priors,
       model_family      = fam,
       curve_id_map      = curve_id_map,
-      blanks            = blanks,
-      use_heteroscedastic_noise = use_heteroscedastic_noise
+      noise_model       = noise_model,
+      is_log_response   = is_log_response
     )
 
     bayes_fits[[fam]] <- fit_bayes_single(
@@ -481,6 +500,7 @@ fit_calibration_bayes <- function(standards,
           lloq_log10 = assessments_by_model[[best_name]][[cid]]$lloq %||% NA_real_,
           uloq_log10 = assessments_by_model[[best_name]][[cid]]$uloq %||% NA_real_,
           decision_cutoff = decision_cutoff,
+          response_adjustment = response_adjustment,
           seed = seed
         )
       }
@@ -546,7 +566,8 @@ fit_calibration_bayes <- function(standards,
       adapt_delta        = adapt_delta,
       seed               = seed,
       compute_all_grids  = compute_all_grids,
-      use_heteroscedastic_noise = use_heteroscedastic_noise,
+      noise_model        = noise_model,
+      response_offset    = response_adjustment$offset %||% 0,
       include_measurement_error = include_measurement_error,
       n_draws_predict    = n_draws_predict,
       n_draws_ensemble   = n_draws_ensemble,
@@ -582,7 +603,9 @@ fit_calibration_bayes <- function(standards,
     best_model         = best_name,
     selection          = eligible_selection,
     compute_all_grids  = compute_all_grids,
-    use_heteroscedastic_noise = use_heteroscedastic_noise,
+    noise_model        = noise_model,
+    response_offset    = response_adjustment$offset %||% 0,
+    response_adjustment = response_adjustment,
     include_measurement_error = include_measurement_error,
     pcov_threshold     = pcov_threshold,
     decision_cutoff    = decision_cutoff,
@@ -591,7 +614,7 @@ fit_calibration_bayes <- function(standards,
 
   # ── 8b. Population/noise params + fit diagnostics for the SELECTED model ────
   # Group-level scalars of the pooled hierarchy (mu_*, sigma_*, sigma_obs, nu,
-  # sigma_blank, ...), the selected model's sampler diagnostics, and — gated by
+  # sigma_add, cv, ...), the selected model's sampler diagnostics, and — gated by
   # persist_draws — the population draw vectors. Populates the curveRcore
   # `population` slot; the worker flattens it to calib_hyperparam / calib_draws /
   # calib_fit_diag via tidy_hyperparam() / tidy_draws() / tidy_fit_diag().

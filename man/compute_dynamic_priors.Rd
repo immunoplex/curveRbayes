@@ -8,7 +8,8 @@ compute_dynamic_priors(
   data,
   response_variable,
   fixed_a = NULL,
-  model_family = "logistic4"
+  model_family = "logistic4",
+  is_log_response = TRUE
 )
 }
 \arguments{
@@ -23,12 +24,14 @@ fitting scale).}
 
 \item{model_family}{Character. One of the curveRcore model names.
 Default \code{"logistic4"}.}
+
+\item{is_log_response}{Logical. Whether the response column is log10; used
+to put the \code{sigma_add} prior scale in raw response units. Default TRUE.}
 }
 \value{
 Named list of hyperprior values matching the Stan \code{data} block,
-including \code{prior_log_sigma0_mu}, \code{prior_log_sigma0_sigma},
-\code{prior_log_sigma_slope_mu}, and \code{prior_log_sigma_slope_sigma} for
-the heteroscedastic noise path.
+including \code{prior_sigma_add_scale} and \code{prior_cv_scale} for the additive +
+proportional noise model.
 }
 \description{
 Inspects preprocessed standard curve data and produces all hyperprior

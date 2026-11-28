@@ -10,8 +10,8 @@ build_stan_data(
   priors,
   model_family = "logistic4",
   curve_id_map,
-  blanks = NULL,
-  use_heteroscedastic_noise = FALSE,
+  noise_model = "constant",
+  is_log_response = TRUE,
   grainsize = 1L
 )
 }
@@ -28,14 +28,12 @@ build_stan_data(
 \item{curve_id_map}{Named integer vector mapping curve_id values to
 1-based Stan indices.}
 
-\item{blanks}{Data frame or NULL. Blank well data. Must contain \code{curve_id}
-and the response column (on the fitting scale). Passed directly to Stan
-to anchor the lower asymptote.}
+\item{noise_model}{Character. \code{"constant"} (default; one \code{sigma_obs} on the
+fitting scale) or \code{"add_prop"} (additive + proportional on the raw mean,
+see \code{\link[curveRcore:noise_sd]{curveRcore::noise_sd()}}).}
 
-\item{use_heteroscedastic_noise}{Logical. If TRUE, passes
-\code{use_heteroscedastic_noise = 1L} to Stan, enabling the power-of-mean
-noise model \verb{sigma_i = exp(log_sigma0 + log_sigma_slope * log(|mu_i|))}.
-If FALSE (default), the homoscedastic \code{sigma_obs} path is used.}
+\item{is_log_response}{Logical. Whether the response is log10 (the
+\code{add_prop} SD is converted to the log scale by the delta method).}
 
 \item{grainsize}{Integer. reduce_sum grain size. Default 1.
 NOTE: grainsize is declared in the Stan data block but reduce_sum is

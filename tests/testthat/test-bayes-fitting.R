@@ -91,7 +91,7 @@ test_that("build_stan_data creates valid Stan data list", {
   expect_equal(sdata$N_plates, 3)
   expect_equal(length(sdata$plate_idx), nrow(standards))
   expect_true(all(sdata$plate_idx %in% 1:3))
-  expect_equal(sdata$N_blanks, 0L)
+  expect_false(any(c("N_blanks", "blank_plate_idx", "blank_response") %in% names(sdata)))
 })
 
 
