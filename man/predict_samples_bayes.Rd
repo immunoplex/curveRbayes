@@ -18,6 +18,7 @@ predict_samples_bayes(
   lloq_log10 = NA_real_,
   uloq_log10 = NA_real_,
   decision_cutoff = NULL,
+  response_adjustment = NULL,
   seed = NULL
 )
 }
@@ -51,6 +52,11 @@ pre-dilution) for \code{p_below_lloq} / \code{p_above_uloq}. Default \code{NA}.}
 
 \item{decision_cutoff}{Numeric or NULL. Dilution-corrected concentration for
 \code{p_below_cutoff}. Default NULL (column is \code{NA}).}
+
+\item{response_adjustment}{List from \code{\link[curveRcore:compute_response_adjustment]{curveRcore::compute_response_adjustment()}}
+(the \code{response_adjustment} returned by \code{\link[curveRcore:preprocess_standards]{curveRcore::preprocess_standards()}})
+or NULL. Puts the samples on the standards' response axis (blank value,
+offset for values <= 0). NULL keeps the legacy transform.}
 
 \item{seed}{Integer or NULL. With a seed, the draw thinning and the noise
 draws are reproducible, identical for every sample of the curve, and the

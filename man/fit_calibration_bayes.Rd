@@ -30,7 +30,9 @@ fit_calibration_bayes(
   n_draws_predict = 500L,
   n_draws_ensemble = 260L,
   compute_all_grids = FALSE,
-  use_heteroscedastic_noise = FALSE,
+  noise_model = "constant",
+  response_adjustment = NULL,
+  use_heteroscedastic_noise = NULL,
   include_measurement_error = TRUE,
   decision_cutoff = NULL,
   run_loo = NULL,
@@ -48,10 +50,9 @@ column — all on the fitting scale.}
 and the response column (on the raw measurement scale).}
 
 \item{blanks}{Data frame or NULL. Blank well data with \code{curve_id} and
-the response column (on the fitting scale). When supplied, blanks are
-passed to Stan to anchor the lower asymptote via a separate likelihood
-term, and are stored in each per-curve \code{calibration_result$blanks}
-slot for downstream QA. Default NULL.}
+the response column (on the fitting scale). Stored in each per-curve
+\code{calibration_result$blanks} slot for QA and plotting only — not used
+in fitting (same as curveRfreq). Default NULL.}
 
 \item{response_var}{Character. Name of the response column.}
 
@@ -103,15 +104,26 @@ non-best-model precision grids. Default 260.}
 grids for every converged model. Required for eligibility gating
 when more than one model is fitted. Default FALSE.}
 
-\item{use_heteroscedastic_noise}{Logical. If TRUE, the Stan models use
-a power-of-mean variance function
-\verb{sigma_i = exp(log_sigma0 + log_sigma_slope * log(|mu_i|))} in the
-likelihood, and the same sigma_i is injected when generating the
-CDAN noisy observations in \code{predict_grid_bayes()}. This restores the
-O'Malley (2008) CDAN precision profile interpretation. If FALSE
-(default), a constant \code{sigma_obs} is used and the precision profiles
-reflect posterior-predictive uncertainty driven mainly by inverse-
-curve geometry.}
+\item{noise_model}{Character. Observation-noise model of the likelihood:
+\code{"constant"} (default; one \code{sigma_obs} on the fitting scale) or
+\code{"add_prop"} (additive + proportional on the raw mean,
+\eqn{\sigma^2 = \sigma_{add}^2 + (CV \mu)^2}, converted to the log scale
+by the delta method; see \code{\link[curveRcore:noise_sd]{curveRcore::noise_sd()}}). \code{sigma_add} and \code{cv}
+are pooled across the plates of the fit. The same model is injected when
+generating the measurement-noise draws of the precision profile and the
+samples. \code{add_prop} suits absorbance (ELISA), where a constant SD on the
+raw scale over-weights the top and a constant SD on the log scale
+over-weights the bottom.}
+
+\item{response_adjustment}{List from \code{\link[curveRcore:compute_response_adjustment]{curveRcore::compute_response_adjustment()}}
+(as returned in \code{preprocess_standards()$response_adjustment}) or NULL.
+Applied to the samples so they share the standards' response axis (blank
+value, offset for values <= 0); recorded in \code{meta$response_offset}. NULL
+keeps the legacy sample transform.}
+
+\item{use_heteroscedastic_noise}{Deprecated. The power-of-mean noise term it
+enabled was undefined on a log10 response and has been removed; \code{TRUE} is
+mapped to \code{noise_model = "add_prop"} with a warning.}
 
 \item{include_measurement_error}{Logical. Default TRUE. Selects the SINGLE
 variance definition used by BOTH the precision grid and the per-sample
@@ -119,7 +131,7 @@ pcov, so sample points lie on the profile. TRUE injects observation noise
 before back-calculation (measurement / CDAN precision — the classical
 immunoassay precision profile). FALSE inverts a fixed reference response
 across the posterior (curve/parameter uncertainty only). The noise MODEL
-used when TRUE is chosen by \code{use_heteroscedastic_noise}. See
+used when TRUE is chosen by \code{noise_model}. See
 \code{predict_bayes.R} and UNDERSTANDING_precision_and_measurement_error.md.}
 
 \item{decision_cutoff}{Numeric or NULL. Dilution-corrected concentration

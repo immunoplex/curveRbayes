@@ -1,3 +1,44 @@
+# curveRbayes 0.6.0
+
+Origin: ELISA project 118 (absorbance, wells <= 0 after wavelength
+correction). Bayesian fits on the log response failed on every plate while
+the frequentist fits passed; on the raw response both worked but the LLOQ
+rose ("losing the low responses").
+
+* **Blanks are no longer in the likelihood.** The Stan models fitted blank
+  wells as `blank ~ student_t(nu, a[p], sigma_blank)`, a leftover from an
+  experimental phase. Two disagreeing blanks per plate made the lower
+  asymptote multimodal on the log scale. Blanks are now stored for QA and
+  plotting only, as in curveRfreq; `build_stan_data()` loses its `blanks`
+  argument.
+* **Additive + proportional noise model.** `fit_calibration_bayes()` and
+  `build_stan_data()` gain `noise_model`: `"constant"` (default, one
+  `sigma_obs`, as before) or `"add_prop"`, with
+  `sigma_raw^2 = sigma_add^2 + (cv * mu)^2` on the raw mean, converted to a
+  log10 response by the delta method. `sigma_add` and `cv` are pooled across
+  the plates of the fit, with priors half-normal(0, 10% of the raw response
+  range) and half-normal(0, 0.2). The precision profile and the samples
+  draw measurement noise from the same model (`curveRcore::noise_sd()`);
+  `noise_mode` reads `"measurement_add_prop"`. Use it for absorbance, where
+  constant noise on the raw scale raises the LLOQ and constant noise on the
+  log scale lowers the ULOQ.
+* **The power-of-mean noise term is removed.** `exp(log_sigma0 + slope *
+  log|mu|)` was undefined on a log10 response (mu crosses 0 at response 1,
+  so sigma went to 0). It was off by default and no stored fit used it.
+  `use_heteroscedastic_noise` is deprecated: `TRUE` maps to
+  `noise_model = "add_prop"` with a warning.
+* **Samples share the standards' response axis.** `fit_calibration_bayes()`
+  and `predict_samples_bayes()` gain `response_adjustment` (from
+  `curveRcore::compute_response_adjustment()`, returned by
+  `preprocess_standards()`), so samples get the same blank value and offset
+  for values <= 0 as the standards, instead of a separate floor at 1e-6.
+  `meta$response_offset` records the offset. NULL keeps the old transform.
+* The population summary leaves out noise terms the likelihood did not use
+  (`sigma_add`, `cv` under constant noise; `sigma_obs` under `add_prop`);
+  the draws keep them. `summary_table_bayes()`'s `noise_mode` column now holds
+  the noise model name.
+* Requires curveRcore 0.8.0 (development version 0.7.1.9000).
+
 # curveRbayes 0.5.2
 
 * **Reproducible measurement noise.** With `include_measurement_error = TRUE`

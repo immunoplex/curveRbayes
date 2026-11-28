@@ -86,7 +86,7 @@ test_that("measurement-noise reference: grid response and noise mode", {
   for (cid in EXPECTED_CIDS) {
     g <- res$plates[[cid]]$grid; h <- ref$plates[[cid]]$grid
     expect_equal(g$predicted_response, h$predicted_response, tolerance = TOL_RESPONSE, info = cid)
-    expect_true(all(g$noise_mode %in% c("measurement_homoscedastic", "measurement_heteroscedastic")),
+    expect_true(all(g$noise_mode %in% c("measurement_homoscedastic", "measurement_add_prop")),
                 info = cid)
   }
 })

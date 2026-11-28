@@ -185,7 +185,7 @@ tibble::tribble(
   "samples",                 "NULL",
     "Data frame or NULL. Stacked sample data with curve_id and response column on the raw measurement scale.",
   "blanks",                  "NULL",
-    "Data frame or NULL. Blank well data with curve_id and the response column (on the fitting scale). Passed to Stan to anchor the lower asymptote and stored in each per-curve calibration_result$blanks slot for downstream QA.",
+    "Data frame or NULL. Blank well data with curve_id and the response column (on the fitting scale). Not part of the likelihood (as in curveRfreq): stored in each per-curve calibration_result$blanks slot for QA and plotting only.",
   "response_var",            "—",
     "Character. Name of the response column (e.g. 'mfi').",
   "model_names",             "c('logistic4', 'gompertz4')",
@@ -228,8 +228,12 @@ tibble::tribble(
     "Integer. Posterior draws for non-best-model precision grids.",
   "compute_all_grids",       "FALSE",
     "Logical. Forced TRUE automatically when > 1 model is fitted (required for eligibility gating).",
-  "use_heteroscedastic_noise","FALSE",
-    "Logical. If TRUE, the Stan models use a power-of-mean noise function sigma_i = exp(log_sigma0 + log_sigma_slope * log(|mu_i|)) in the likelihood and the same sigma_i is injected when generating CDAN noisy observations in predict_grid_bayes(). This restores the O'Malley (2008) CDAN precision profile. If FALSE (default), a constant sigma_obs is used and the precision profiles reflect posterior-predictive uncertainty driven mainly by inverse-curve geometry.",
+  "noise_model",             "'constant'",
+    "Character. Observation-noise model: 'constant' (one sigma_obs on the fitting scale) or 'add_prop' (additive + proportional on the raw mean, sigma^2 = sigma_add^2 + (cv * mu)^2, converted to the log scale by the delta method). sigma_add and cv are pooled across plates. The same model drives the measurement-noise draws of the precision profile and the samples. 'add_prop' suits absorbance (ELISA).",
+  "response_adjustment",     "NULL",
+    "List from curveRcore::compute_response_adjustment() (preprocess_standards()$response_adjustment). Puts the samples on the standards' response axis (blank value; offset when any value is <= 0). Recorded in meta$response_offset.",
+  "use_heteroscedastic_noise","NULL",
+    "Deprecated. The power-of-mean term it enabled was undefined on a log10 response and has been removed; TRUE maps to noise_model = 'add_prop' with a warning.",
   "run_loo",                 "NULL",
     "Logical or NULL. NULL = auto (TRUE when > 1 model). Run PSIS-LOO after fitting.",
   "verbose",                 "FALSE",
@@ -264,7 +268,7 @@ fit <- fit_calibration_bayes(
   sampling                  = 1000L,
   adapt_delta               = 0.95,
   seed                      = 42,
-  use_heteroscedastic_noise = FALSE,   # TRUE for O'Malley CDAN; see §CDAN
+  noise_model               = "constant",   # "add_prop" for absorbance; see §precision-modes
   run_loo                   = TRUE,
   verbose                   = TRUE
 )
@@ -346,7 +350,8 @@ tibble::tribble(
   "best_model",                "character",      "Name of the selected best model after LOO + eligibility.",
   "selection",                 "list",           "Full eligible-selection object: best_model_name, criterion, assessments, eligible_models, fallback, loo_comparison, loo_weights.",
   "compute_all_grids",         "logical",        "Whether precision grids were computed for all models.",
-  "use_heteroscedastic_noise", "logical",        "Whether the heteroscedastic (CDAN) noise path was active at fitting time.",
+  "noise_model",               "character",      "Observation-noise model used: 'constant' or 'add_prop'.",
+  "response_offset",           "numeric",        "Offset added before log10 when any calibrator, control or sample was <= 0 (0 otherwise).",
   "pcov_threshold",            "numeric",        "Percent CV threshold used for LLOQ/ULOQ.",
   "timestamp",                 "POSIXct",        "Wall time at which the function returned."
 ) |>
@@ -359,7 +364,7 @@ a `calibration_result` with the following slots:
 ```{r output-plate-table, echo=FALSE}
 tibble::tribble(
   ~`fit$plates[["k"]] slot`,     ~Type,          ~Contents,
-  "meta",                        "list",          "Per-curve metadata: method, curve_id, n_standards, n_blanks, n_samples, chains, warmup, sampling, adapt_delta, seed, use_heteroscedastic_noise, n_draws_predict, n_draws_ensemble, pcov_threshold, etc.",
+  "meta",                        "list",          "Per-curve metadata: method, curve_id, n_standards, n_blanks, n_samples, chains, warmup, sampling, adapt_delta, seed, noise_model, response_offset, n_draws_predict, n_draws_ensemble, pcov_threshold, etc.",
   "ensemble",                    "named list",    "One entry per fitted model family (see below).",
   "selection",                   "list",          "Eligible-selection result for this plate: best_model_name, criterion, assessments_by_curve, fallback.",
   "grid",                        "data frame",    "Precision grid for the selected best model at this curve_id. Columns: x_fit, predicted_response, ci_lower, ci_upper, predicted_concentration, se_concentration, pcov, pcov_rmse, pcov_pass, noise_mode, d2y_dx2.",
@@ -462,7 +467,7 @@ $\varepsilon_{i,k}$ is observation noise.
 | $D_k$ | Upper asymptote | Per-`curve_id` |
 | $\mu_A, \sigma_A$ … | Population mean and SD for each parameter | Global |
 | $\sigma_\varepsilon, \nu$ | Homoscedastic observation noise SD and Student-t d.f. | Global (pooled) |
-| $\log\sigma_0, \log\sigma_\text{slope}$ | Heteroscedastic noise intercept and slope (active when `use_heteroscedastic_noise = TRUE`) | Global (pooled) |
+| $\sigma_\text{add}, CV$ | Additive SD (raw units) and coefficient of variation of the additive + proportional noise model (active when `noise_model = "add_prop"`) | Global (pooled) |
 
 `logistic5` and `loglogistic5` add a per-`curve_id` asymmetry
 parameter $G_k$ with its own population mean and SD.
@@ -536,12 +541,11 @@ parameters {
   // observation noise (pooled across all curve_ids)
   real<lower=0> sigma_obs;   // homoscedastic SD
   real<lower=2> nu;           // Student-t degrees of freedom
-  real<lower=0> sigma_blank;
 
-  // heteroscedastic noise — always estimated; active in likelihood
-  // only when use_heteroscedastic_noise = 1
-  real log_sigma0;
-  real log_sigma_slope;
+  // additive + proportional noise — always declared; active in the
+  // likelihood only when noise_model = 1
+  real<lower=0> sigma_add;   // raw response units
+  real<lower=0> cv;          // fraction
 }
 
 transformed parameters {
@@ -565,7 +569,7 @@ all calibration points:
 ```stan
 for (i in 1:N_obs) {
   real mu_i = ...; // forward model at x[i] for plate plate_idx[i]
-  real sigma_i = ...; // homoscedastic or heteroscedastic noise
+  real sigma_i = obs_sigma(mu_i, ...); // constant or additive + proportional
   y[i] ~ student_t(nu, mu_i, sigma_i);
 }
 ```
@@ -605,11 +609,11 @@ tibble::tribble(
   "d (upper asy.)",      "Normal(y_max + 0.1 × y_range, 0.3 × y_range)",       "Slightly above observed maximum.",
   "sigma_obs",           "Half-Normal(0, prior_a_sigma)",                       "Noise scaled to signal range.",
   "log(g) (asymmetry)",  "Normal(0, 0.5) / Normal(0, 0.3)",                    "5-parameter only. g = 1 recovers the 4PL; regularised toward symmetry.",
-  "log_sigma0",          "Normal(log(IQR/1.35 × 0.3), 1.5)",                   "Intercept of log(sigma) vs log(|mu|) line. Wide prior — data will dominate. Active when use_heteroscedastic_noise = TRUE.",
-  "log_sigma_slope",     "Normal(1.0, 0.5)",                                    "Slope of log(sigma) vs log(|mu|). 1 = proportional noise; 0 = additive; 2 = strongly heteroscedastic. Active when use_heteroscedastic_noise = TRUE."
+  "sigma_add",           "Half-Normal(0, 0.1 × raw response range)",          "Additive SD in raw response units (reader / blank noise). Active when noise_model = 'add_prop'.",
+  "cv",                  "Half-Normal(0, 0.2)",                                 "Proportional part (fraction); immunoassay CVs are typically 2-20%. Active when noise_model = 'add_prop'."
 ) |>
   knitr::kable(
-    caption = "Data-adaptive prior structure. y_min, y_max, y_range, x_mid, and x_range are computed from the preprocessed standards by compute_dynamic_priors(). The heteroscedastic noise priors are always passed to Stan but only enter the likelihood when use_heteroscedastic_noise = TRUE."
+    caption = "Data-adaptive prior structure. y_min, y_max, y_range, x_mid, and x_range are computed from the preprocessed standards by compute_dynamic_priors(). The sigma_add and cv priors are always passed to Stan but those terms only enter the likelihood when noise_model = 'add_prop'."
   )
 ```
 
@@ -711,9 +715,9 @@ posterior::summarise_draws(
   ~posterior::quantile2(.x, probs = c(0.025, 0.975)),
   posterior::default_convergence_measures()
 ) |>
-  dplyr::filter(grepl("^mu_|^sigma_obs|^nu$|^log_sigma0$|^log_sigma_slope$", variable)) |>
+  dplyr::filter(grepl("^mu_|^sigma_obs|^nu$|^sigma_add$|^cv$", variable)) |>
   knitr::kable(digits = 3,
-               caption = "Population-level parameter summary — logistic4. Rhat < 1.01 and ess_bulk > 400 indicate adequate convergence. log_sigma0 and log_sigma_slope are estimated regardless of noise mode.")
+               caption = "Population-level parameter summary — logistic4. Rhat < 1.01 and ess_bulk > 400 indicate adequate convergence. sigma_add and cv are prior-only here (noise_model = 'constant').")
 ```
 
 ## Divergent transitions {#divergences}
@@ -951,9 +955,9 @@ if (!is.null(eligibility) && nrow(eligibility) > 0 &&
 ## Two precision profile modes {#precision-modes}
 
 `predict_grid_bayes()` supports two modes of precision profiling,
-selected at fitting time via `use_heteroscedastic_noise`.
+selected at fitting time via `noise_model`.
 
-**Mode 0 — Posterior-predictive precision (default, `use_heteroscedastic_noise = FALSE`)**
+**Constant noise (default, `noise_model = "constant"`)**
 
 A constant `sigma_obs` is drawn from the posterior at each step.
 The precision profile measures how accurately the curve could
@@ -965,40 +969,44 @@ signal level — so the profile shape is dominated by the inverse-curve
 geometry (how steeply `inv(y)` magnifies small errors) rather than
 by concentration-dependent noise scaling.
 
-**Mode 1 — CDAN precision (`use_heteroscedastic_noise = TRUE`)**
+**Additive + proportional noise (`noise_model = "add_prop"`)**
 
-The Stan models additionally estimate two noise parameters —
-`log_sigma0` (intercept) and `log_sigma_slope` (slope) — that define
-a power-of-mean variance function:
+The Stan models estimate two pooled noise terms, `sigma_add` (raw
+response units) and `cv`, defined on the raw mean $m_i$:
 
 $$
-\sigma_i
-= \exp\!\left(\log\sigma_0^{(s)}
-  + \log\sigma_\text{slope}^{(s)} \cdot \log\!\left|\mu_i\right|\right)
+\sigma_{\text{raw},i} = \sqrt{\sigma_\text{add}^2 + (CV \cdot m_i)^2}
 $$
 
-This is the variance function $v(m, \theta) = \theta_1 m^{\theta_2}$ of
-O'Malley (2008) §2, the defining feature of the **Concentration
-Distribution of Assay Noise (CDAN)** precision profile.
-With $\sigma_i$ scaling with signal level, the precision profile
-captures both inverse-curve geometry *and* the fact that instrument
-noise is larger at high response values — giving the profile the
-characteristic U-shape where precision degrades near both asymptotes
-for different reasons.
+On a log10 response, $m_i = 10^{\mu_i}$ and the SD on the fitting scale
+follows from the delta method,
+$\sigma_i = \sigma_{\text{raw},i} / (m_i \ln 10)$. This is the
+additive + proportional variance function used for the **Concentration
+Distribution of Assay Noise (CDAN)** precision profile (O'Malley 2008).
+It describes immunoassay noise as a floor (reader and blank noise,
+wavelength correction) plus a part that grows with the signal, so on
+either response scale the low end is neither over- nor under-trusted.
+Constant noise on the raw scale over-weights the top of an absorbance
+curve (LLOQ rises); constant noise on the log scale over-weights the
+bottom (ULOQ falls). `add_prop` removes that trade-off.
+
+It replaces the earlier power-of-mean term
+$\exp(\log\sigma_0 + \text{slope} \cdot \log|\mu_i|)$, which was
+undefined on a log10 response ($\mu_i$ crosses 0 where the response is
+1, so $\sigma_i \to 0$).
 
 The `noise_mode` column in every grid data frame records which path
-was active (`"heteroscedastic"` or `"homoscedastic"`), making it
-easy to verify in plots and downstream comparisons.
+was active (`"measurement_add_prop"`, `"measurement_homoscedastic"` or
+`"curve_only"`).
 
-To compare both modes, fit twice:
+To compare both models, fit twice:
 
 ```{r dual-mode-example, eval=FALSE}
-fit_homo   <- fit_calibration_bayes(..., use_heteroscedastic_noise = FALSE)
-fit_hetero <- fit_calibration_bayes(..., use_heteroscedastic_noise = TRUE)
+fit_const <- fit_calibration_bayes(..., noise_model = "constant")
+fit_ap    <- fit_calibration_bayes(..., noise_model = "add_prop")
 
-# Both fits store the same structure; the grid$noise_mode column records which is which
-fit_homo$plates[["1"]]$grid$noise_mode[1]   # "homoscedastic"
-fit_hetero$plates[["1"]]$grid$noise_mode[1] # "heteroscedastic"
+fit_const$plates[["1"]]$grid$noise_mode[1] # "measurement_homoscedastic"
+fit_ap$plates[["1"]]$grid$noise_mode[1]    # "measurement_add_prop"
 ```
 
 ## What is a precision grid? {#cdan-concept}
@@ -1030,9 +1038,9 @@ tibble::tribble(
   "predicted_concentration",  "Posterior median of back-calculated concentration across precision-grid draws.",
   "se_concentration",         "Posterior SD of back-calculated concentration.",
   "pcov",                     "% CV of back-calculated concentration. For log-scale x: se_concentration × log(10) × 100, capped at cv_x_max.",
-  "pcov_rmse",                "Relative RMSE of back-calculated concentration versus the true grid point. When noise_mode = 'heteroscedastic' this is the O'Malley (2008) CDAN precision metric; when noise_mode = 'homoscedastic' it is a posterior-predictive RMSE.",
+  "pcov_rmse",                "Relative RMSE of back-calculated concentration versus the true grid point. When noise_mode = 'measurement_add_prop' this is the O'Malley (2008) CDAN precision metric; with constant noise it is a posterior-predictive RMSE.",
   "pcov_pass",                "Logical: pcov < pcov_threshold.",
-  "noise_mode",               "Character: 'heteroscedastic' or 'homoscedastic' — records which noise model was active at fitting time.",
+  "noise_mode",               "Character: 'measurement_add_prop', 'measurement_homoscedastic' or 'curve_only' — records which noise model was active.",
   "d2y_dx2",                  "Second derivative of the response curve — used by curveRcore::compute_shape_loq_from_grid() to locate shape-based LLOQ/ULOQ."
 ) |>
   knitr::kable(caption = "Columns in the precision grid data frame.")
@@ -1092,7 +1100,7 @@ if (nrow(all_grids) > 0 && "x_fit" %in% names(all_grids)) {
 `predict_grid_bayes()` constructs the precision profile at each
 grid concentration $x^*$ via a three-step procedure that propagates
 both curve-parameter uncertainty and instrument measurement noise.
-The noise model used in Step 3 depends on `use_heteroscedastic_noise`.
+The noise model used in Step 3 depends on `noise_model`.
 
 ## Step 1 — draw posterior curve parameters {#step1}
 
@@ -1145,14 +1153,10 @@ $$
 \sigma_i^{(s)} =
 \begin{cases}
 \sigma_\text{obs}^{(s)}
-  & \text{if } \texttt{use\_heteroscedastic\_noise = FALSE}
-  \quad\text{(homoscedastic)} \\[6pt]
-\exp\!\left(
-  \log\sigma_0^{(s)}
-  + \log\sigma_\text{slope}^{(s)} \cdot \log\!\left|\tilde{y}^{(s,k)}\right|
-\right)
-  & \text{if } \texttt{use\_heteroscedastic\_noise = TRUE}
-  \quad\text{(CDAN)}
+  & \text{constant} \\[6pt]
+\dfrac{\sqrt{\left(\sigma_\text{add}^{(s)}\right)^2 + \left(CV^{(s)} m\right)^2}}{m \ln 10},
+  \; m = 10^{\tilde{y}^{(s,k)}}
+  & \text{add\_prop, log10 response}
 \end{cases}
 $$
 
@@ -1160,13 +1164,12 @@ The homoscedastic path uses a constant noise SD drawn from the
 posterior — a valid posterior-predictive precision measure but one
 whose profile shape is driven mainly by the inverse-curve geometry.
 
-The heteroscedastic (CDAN) path uses the power-of-mean variance
-function from O'Malley (2008) §2: noise scales with the predicted
-response level, so the precision profile captures both curve geometry
-*and* the fact that instrument noise is larger at high signal values.
-Both $\log\sigma_0^{(s)}$ and $\log\sigma_\text{slope}^{(s)}$ are
-themselves drawn from the posterior, so their uncertainty is fully
-propagated.
+The additive + proportional (CDAN) path has a noise floor plus a part
+that scales with the response level, so the precision profile captures
+both curve geometry *and* how instrument noise changes with signal. On
+a raw response the SD is $\sqrt{\sigma_\text{add}^2 + (CV\,\tilde{y})^2}$
+directly. Both $\sigma_\text{add}^{(s)}$ and $CV^{(s)}$ are drawn from
+the posterior, so their uncertainty is fully propagated.
 
 The heavy tails of the Student-t distribution ($\nu$ also posterior)
 provide a realistic characterisation of occasional outlier instrument
@@ -1186,7 +1189,7 @@ The `pcov` column is the SD of this collection divided by the mean,
 expressed as a percentage (on the log scale: $\text{pcov} = \text{SE} \times \ln(10) \times 100$).
 The `pcov_rmse` column is the relative RMSE against the known true
 grid point — the O'Malley (2008) CDAN precision metric when
-`use_heteroscedastic_noise = TRUE`.
+`noise_model = "add_prop"`.
 
 The three-step logic can be illustrated concisely for both modes:
 
@@ -1206,9 +1209,11 @@ D         <- as.numeric(samp[, "d[1]"])
 sigma_obs <- as.numeric(samp[, "sigma_obs"])
 nu        <- as.numeric(samp[, "nu"])
 
-# Heteroscedastic noise parameters (always estimated, regardless of mode)
-log_sigma0     <- as.numeric(samp[, "log_sigma0"])
-log_sigma_slope <- as.numeric(samp[, "log_sigma_slope"])
+# Additive + proportional noise: this fit used noise_model = "constant", so
+# sigma_add and cv are prior-only draws. For the illustration use plausible
+# values for an MFI assay (additive SD 20 MFI, CV 8%).
+sigma_add <- 20
+cv        <- 0.08
 
 # Grid point: log10(1 AU/mL) = 0
 x_star <- 0
@@ -1227,31 +1232,32 @@ x_hat_homo <- vapply(seq_along(A), function(s) {
 }, numeric(1))
 x_hat_homo <- x_hat_homo[is.finite(x_hat_homo)]
 
-# ── Mode 1: heteroscedastic sigma_i = exp(log_sigma0 + log_sigma_slope * log|mu|) ──
-sigma_hetero <- exp(log_sigma0 + log_sigma_slope * log(abs(y_tilde) + 1e-10))
-y_star_hetero <- y_tilde + sigma_hetero * rt(length(y_tilde), df = median(nu))
-x_hat_hetero <- vapply(seq_along(A), function(s) {
+# ── add_prop: sigma_raw = sqrt(sigma_add^2 + (cv * m)^2), m = 10^y (delta method) ──
+sigma_ap <- curveRcore::noise_sd(y_tilde, "add_prop", sigma_add = sigma_add,
+                                     cv = cv, is_log_response = TRUE)
+y_star_ap <- y_tilde + sigma_ap * rt(length(y_tilde), df = median(nu))
+x_hat_ap <- vapply(seq_along(A), function(s) {
   tryCatch(
-    curveRcore::inv_logistic4(y_star_hetero[s], A[s], B[s], C[s], D[s]),
+    curveRcore::inv_logistic4(y_star_ap[s], A[s], B[s], C[s], D[s]),
     error = function(e) NA_real_
   )
 }, numeric(1))
-x_hat_hetero <- x_hat_hetero[is.finite(x_hat_hetero)]
+x_hat_ap <- x_hat_ap[is.finite(x_hat_ap)]
 
 cat(sprintf(
   "Back-calculation at log10(x*) = %.1f  [x* = %.0f AU/mL]\n\n",
   x_star, 10^x_star
 ))
-cat("Mode 0 — homoscedastic (sigma_obs):\n")
+cat("Constant (sigma_obs):\n")
 cat(sprintf("  Posterior mean:  %.4f  log10(AU/mL)\n", mean(x_hat_homo)))
 cat(sprintf("  Posterior SD:    %.4f  log10(AU/mL)\n",   sd(x_hat_homo)))
 cat(sprintf("  Back-calc CV:    %.1f%%\n\n",
             sd(x_hat_homo) * log(10) * 100))
-cat("Mode 1 — heteroscedastic CDAN (sigma_i = exp(log_sigma0 + log_sigma_slope*log|mu|)):\n")
-cat(sprintf("  Posterior mean:  %.4f  log10(AU/mL)\n", mean(x_hat_hetero)))
-cat(sprintf("  Posterior SD:    %.4f  log10(AU/mL)\n",   sd(x_hat_hetero)))
+cat("Additive + proportional (sigma_add = 20, cv = 8%):\n")
+cat(sprintf("  Posterior mean:  %.4f  log10(AU/mL)\n", mean(x_hat_ap)))
+cat(sprintf("  Posterior SD:    %.4f  log10(AU/mL)\n",   sd(x_hat_ap)))
 cat(sprintf("  Back-calc CV:    %.1f%%\n",
-            sd(x_hat_hetero) * log(10) * 100))
+            sd(x_hat_ap) * log(10) * 100))
 ```
 
 ---
@@ -1453,7 +1459,7 @@ if (!is.null(stds_all) && nrow(stds_all) > 0 &&
 ```
 
 ```{r qa-blanks-plot,
-    fig.cap="Blank well responses per curve_id. The horizontal line marks the posterior mean lower asymptote for each curve — blanks should cluster near it."}
+    fig.cap="Blank well responses per curve_id (QA only: blanks are not in the likelihood). The horizontal line marks the posterior mean lower asymptote for each curve."}
 if (!is.null(blanks_all) && nrow(blanks_all) > 0) {
 
   # Posterior mean lower asymptote per curve_id

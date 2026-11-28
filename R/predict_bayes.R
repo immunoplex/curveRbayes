@@ -23,9 +23,10 @@
 #     too few standards/controls to estimate measurement error reliably (see
 #     UNDERSTANDING_precision_and_measurement_error.md).
 #
-# The noise MODEL used when include_measurement_error = TRUE is still selected by
-# use_heteroscedastic_noise (homoscedastic sigma_obs vs the power-of-mean CDAN
-# form). That switch is orthogonal and only matters when noise is included.
+# The noise MODEL used when include_measurement_error = TRUE is the one the fit
+# was made with (stan_data$noise_model): "constant" (sigma_obs) or "add_prop"
+# (additive + proportional, curveRcore::noise_sd()). That switch is orthogonal
+# and only matters when noise is included.
 #
 # Because both paths call the SAME .obs_noise_sigma() helper, the two can never
 # drift apart again.
@@ -80,30 +81,53 @@
 }
 
 
+#' Noise draws of a Bayesian fit (shared by grid + samples)
+#'
+#' @param bayes_fit Output of [fit_bayes_single()].
+#' @param is_log_response Logical. Whether the response is log10.
+#' @return List: `model` ("constant" / "add_prop"), `is_log`, and the draw
+#'   vectors `sigma_obs`, `sigma_add`, `cv` (the last two NULL under "constant").
+#' @keywords internal
+.noise_draws <- function(bayes_fit, is_log_response) {
+  draws <- bayes_fit$draws
+  addp  <- isTRUE(bayes_fit$stan_data$noise_model == 1L)
+  list(model     = if (addp) "add_prop" else "constant",
+       is_log    = isTRUE(is_log_response),
+       sigma_obs = as.numeric(draws[["sigma_obs"]]),
+       sigma_add = if (addp) as.numeric(draws[["sigma_add"]]) else NULL,
+       cv        = if (addp) as.numeric(draws[["cv"]])        else NULL)
+}
+
+# Keep the draws `idx` of every noise draw vector.
+.subset_noise <- function(nz, idx) {
+  for (k in c("sigma_obs", "sigma_add", "cv"))
+    if (!is.null(nz[[k]])) nz[[k]] <- nz[[k]][idx]
+  nz
+}
+
 #' Observation-noise sigma for one posterior draw (shared by grid + samples)
 #'
 #' Single definition of the per-draw observation SD so the grid and the sample
-#' back-calculation can never diverge. Homoscedastic returns the shared
-#' `sigma_obs` draw; heteroscedastic returns the O'Malley power-of-mean form
-#' `exp(log_sigma0 + log_sigma_slope * log(|mu|))`.
+#' back-calculation can never diverge: [curveRcore::noise_sd()] with the draw's
+#' noise terms (`sigma_obs` under "constant"; `sigma_add`, `cv` under
+#' "add_prop").
 #'
 #' @param mu Numeric. Mean response the noise is centred on (grid: the forward
 #'   mean at the grid point; samples: the observed response, the best available
 #'   proxy for the underlying mean).
 #' @param s Integer. Draw index.
-#' @param use_hetero Logical. Whether the heteroscedastic model was fitted.
-#' @param sigma_obs_draws,log_sigma0_draws,log_sigma_slope_draws Numeric draw
-#'   vectors (the last two may be NULL under the homoscedastic model).
+#' @param nz List from `.noise_draws()`.
 #' @keywords internal
-.obs_noise_sigma <- function(mu, s, use_hetero,
-                             sigma_obs_draws,
-                             log_sigma0_draws = NULL,
-                             log_sigma_slope_draws = NULL) {
-  if (isTRUE(use_hetero) && !is.null(log_sigma0_draws)) {
-    exp(log_sigma0_draws[s] + log_sigma_slope_draws[s] * log(abs(mu) + 1e-10))
-  } else {
-    sigma_obs_draws[s]
-  }
+.obs_noise_sigma <- function(mu, s, nz) {
+  curveRcore::noise_sd(mu, nz$model, sigma = nz$sigma_obs[s],
+                       sigma_add = nz$sigma_add[s], cv = nz$cv[s],
+                       is_log_response = nz$is_log)
+}
+
+.noise_mode_label <- function(include_measurement_error, nz) {
+  if (!isTRUE(include_measurement_error)) "curve_only"
+  else if (identical(nz$model, "add_prop")) "measurement_add_prop"
+  else "measurement_homoscedastic"
 }
 
 
@@ -159,12 +183,8 @@ predict_grid_bayes <- function(grid, bayes_fit, curve_idx = 1L,
     as.numeric(draws[[paste0("g[", p, "]")]]) else NULL
 
   # ── Noise draws ──
-  sigma_obs_draws <- as.numeric(draws[["sigma_obs"]])
-  nu_draws        <- as.numeric(draws[["nu"]])
-  has_hetero      <- all(c("log_sigma0", "log_sigma_slope") %in% names(draws))
-  log_sigma0_draws      <- if (has_hetero) as.numeric(draws[["log_sigma0"]])      else NULL
-  log_sigma_slope_draws <- if (has_hetero) as.numeric(draws[["log_sigma_slope"]]) else NULL
-  use_hetero <- isTRUE(bayes_fit$stan_data$use_heteroscedastic_noise == 1L)
+  nz       <- .noise_draws(bayes_fit, is_log_response)
+  nu_draws <- as.numeric(draws[["nu"]])
 
   S <- length(a_draws)
   ns <- .noise_stream(S, n_draws, nu_draws, seed, curve_idx)
@@ -173,12 +193,8 @@ predict_grid_bayes <- function(grid, bayes_fit, curve_idx = 1L,
     a_draws <- a_draws[idx]; b_draws <- b_draws[idx]
     c_draws <- c_draws[idx]; d_draws <- d_draws[idx]
     if (!is.null(g_draws))            g_draws            <- g_draws[idx]
-    sigma_obs_draws <- sigma_obs_draws[idx]
-    nu_draws        <- nu_draws[idx]
-    if (!is.null(log_sigma0_draws)) {
-      log_sigma0_draws      <- log_sigma0_draws[idx]
-      log_sigma_slope_draws <- log_sigma_slope_draws[idx]
-    }
+    nz       <- .subset_noise(nz, idx)
+    nu_draws <- nu_draws[idx]
     S <- length(idx)
   }
   e_draws <- ns$e
@@ -224,8 +240,7 @@ predict_grid_bayes <- function(grid, bayes_fit, curve_idx = 1L,
     for (s in seq_len(S)) for (i in seq_len(n_grid)) {
       mu_s <- y_mat[i, s]
       if (!is.finite(mu_s)) next
-      sigma_s <- .obs_noise_sigma(mu_s, s, use_hetero,
-                                  sigma_obs_draws, log_sigma0_draws, log_sigma_slope_draws)
+      sigma_s <- .obs_noise_sigma(mu_s, s, nz)
       y_noisy <- mu_s + sigma_s * e_draws[s]
       x_mat[i, s] <- suppressWarnings(tryCatch(inv(y_noisy, s), error = function(e) NA_real_))
     }
@@ -272,9 +287,7 @@ predict_grid_bayes <- function(grid, bayes_fit, curve_idx = 1L,
   }, numeric(1))
 
   grid$pcov_pass  <- !is.na(grid$pcov) & grid$pcov < pcov_threshold
-  grid$noise_mode <- if (!include_measurement_error) "curve_only"
-                     else if (use_hetero) "measurement_heteroscedastic"
-                     else "measurement_homoscedastic"
+  grid$noise_mode <- .noise_mode_label(include_measurement_error, nz)
 
   grid <- curveRcore::enrich_grid_with_d2y(grid, is_log_response = is_log_response)
   grid
@@ -306,6 +319,10 @@ predict_grid_bayes <- function(grid, bayes_fit, curve_idx = 1L,
 #'   pre-dilution) for `p_below_lloq` / `p_above_uloq`. Default `NA`.
 #' @param decision_cutoff Numeric or NULL. Dilution-corrected concentration for
 #'   `p_below_cutoff`. Default NULL (column is `NA`).
+#' @param response_adjustment List from [curveRcore::compute_response_adjustment()]
+#'   (the `response_adjustment` returned by [curveRcore::preprocess_standards()])
+#'   or NULL. Puts the samples on the standards' response axis (blank value,
+#'   offset for values <= 0). NULL keeps the legacy transform.
 #' @param seed Integer or NULL. With a seed, the draw thinning and the noise
 #'   draws are reproducible, identical for every sample of the curve, and the
 #'   same as the grid's for the same `n_draws` (see file header). NULL draws
@@ -329,6 +346,7 @@ predict_samples_bayes <- function(samples, bayes_fit, curve_idx = 1L,
                                   lloq_log10 = NA_real_,
                                   uloq_log10 = NA_real_,
                                   decision_cutoff = NULL,
+                                  response_adjustment = NULL,
                                   seed = NULL) {
 
   family <- bayes_fit$model_family
@@ -346,12 +364,8 @@ predict_samples_bayes <- function(samples, bayes_fit, curve_idx = 1L,
 
   # Noise draws — pulled the same way the grid does, so the injected noise is
   # identical in definition. Only used when include_measurement_error = TRUE.
-  sigma_obs_draws <- as.numeric(draws[["sigma_obs"]])
-  nu_draws        <- as.numeric(draws[["nu"]])
-  has_hetero      <- all(c("log_sigma0", "log_sigma_slope") %in% names(draws))
-  log_sigma0_draws      <- if (has_hetero) as.numeric(draws[["log_sigma0"]])      else NULL
-  log_sigma_slope_draws <- if (has_hetero) as.numeric(draws[["log_sigma_slope"]]) else NULL
-  use_hetero <- isTRUE(bayes_fit$stan_data$use_heteroscedastic_noise == 1L)
+  nz       <- .noise_draws(bayes_fit, is_log_response)
+  nu_draws <- as.numeric(draws[["nu"]])
 
   S <- length(a_draws)
   ns <- .noise_stream(S, n_draws, nu_draws, seed, curve_idx)
@@ -360,12 +374,8 @@ predict_samples_bayes <- function(samples, bayes_fit, curve_idx = 1L,
     a_draws <- a_draws[idx]; b_draws <- b_draws[idx]
     c_draws <- c_draws[idx]; d_draws <- d_draws[idx]
     if (!is.null(g_draws)) g_draws <- g_draws[idx]
-    sigma_obs_draws <- sigma_obs_draws[idx]
-    nu_draws        <- nu_draws[idx]
-    if (!is.null(log_sigma0_draws)) {
-      log_sigma0_draws      <- log_sigma0_draws[idx]
-      log_sigma_slope_draws <- log_sigma_slope_draws[idx]
-    }
+    nz       <- .subset_noise(nz, idx)
+    nu_draws <- nu_draws[idx]
     S <- length(idx)
   }
   e_draws <- ns$e
@@ -384,7 +394,10 @@ predict_samples_bayes <- function(samples, bayes_fit, curve_idx = 1L,
   )
 
   raw_response <- samples[[response_variable]]
-  fit_response <- if (is_log_response) log10(pmax(raw_response, 1e-6)) else raw_response
+  # The same transform the standards got (blank value, offset, log10): see
+  # curveRcore::compute_response_adjustment(). NULL keeps the legacy floor.
+  fit_response <- curveRcore::transform_sample_response(raw_response, is_log_response,
+                                                        response_adjustment)
 
   # Posterior matrix: rows = samples, cols = draws.
   # measurement mode: perturb the observed response with the SAME noise model the
@@ -400,8 +413,7 @@ predict_samples_bayes <- function(samples, bayes_fit, curve_idx = 1L,
   for (s in seq_len(S)) {
     for (i in seq_len(n)) {
       y_use <- if (isTRUE(include_measurement_error)) {
-        sigma_s <- .obs_noise_sigma(fit_response[i], s, use_hetero,
-                                    sigma_obs_draws, log_sigma0_draws, log_sigma_slope_draws)
+        sigma_s <- .obs_noise_sigma(fit_response[i], s, nz)
         fit_response[i] + sigma_s * e_draws[s]
       } else {
         fit_response[i]
@@ -435,9 +447,7 @@ predict_samples_bayes <- function(samples, bayes_fit, curve_idx = 1L,
 
   samples$pcov_rmse <- samples$pcov
   samples$pcov_pass <- !is.na(samples$pcov) & samples$pcov < pcov_threshold
-  samples$noise_mode <- if (!include_measurement_error) "curve_only"
-                        else if (use_hetero) "measurement_heteroscedastic"
-                        else "measurement_homoscedastic"
+  samples$noise_mode <- .noise_mode_label(include_measurement_error, nz)
 
   lx <- x_cens
   if (!is_log_x) {

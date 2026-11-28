@@ -48,7 +48,7 @@ summary_table_bayes <- function(cr) {
 
       row$n_standards <- if (!is.null(plate$standards)) nrow(plate$standards) else NA_integer_
       row$n_blanks    <- if (!is.null(plate$blanks))    nrow(plate$blanks)    else NA_integer_
-      row$noise_mode  <- plate$meta$use_heteroscedastic_noise %||% FALSE
+      row$noise_mode  <- plate$meta$noise_model %||% "constant"
 
       row
     })

@@ -15,10 +15,11 @@
 #' @param model_family Character. One of the curveRcore model names.
 #' @param curve_id_map Named integer vector mapping curve_id values to
 #'   1-based Stan indices.
-#' @param use_heteroscedastic_noise Logical. If TRUE, passes
-#'   `use_heteroscedastic_noise = 1L` to Stan, enabling the power-of-mean
-#'   noise model `sigma_i = exp(log_sigma0 + log_sigma_slope * log(|mu_i|))`.
-#'   If FALSE (default), the homoscedastic `sigma_obs` path is used.
+#' @param noise_model Character. `"constant"` (default; one `sigma_obs` on the
+#'   fitting scale) or `"add_prop"` (additive + proportional on the raw mean,
+#'   see [curveRcore::noise_sd()]).
+#' @param is_log_response Logical. Whether the response is log10 (the
+#'   `add_prop` SD is converted to the log scale by the delta method).
 #' @param grainsize Integer. reduce_sum grain size. Default 1.
 #'   NOTE: grainsize is declared in the Stan data block but reduce_sum is
 #'   not yet active in the model bodies; this field is reserved for a future
@@ -31,8 +32,11 @@ build_stan_data <- function(standards,
                             priors,
                             model_family = "logistic4",
                             curve_id_map,
-                            use_heteroscedastic_noise = FALSE,
+                            noise_model = "constant",
+                            is_log_response = TRUE,
                             grainsize = 1L) {
+
+  noise_model <- curveRcore::check_noise_model(noise_model)
 
   n_curves <- length(curve_id_map)
 
@@ -58,15 +62,11 @@ build_stan_data <- function(standards,
     prior_log_b_mu    = priors$prior_log_b_mu,
     prior_log_b_sigma = priors$prior_log_b_sigma,
 
-    # Noise model switch
-    use_heteroscedastic_noise = as.integer(use_heteroscedastic_noise),
-
-    # Heteroscedastic noise priors (always passed; Stan uses them only
-    # when use_heteroscedastic_noise = 1)
-    prior_log_sigma0_mu         = priors$prior_log_sigma0_mu,
-    prior_log_sigma0_sigma      = priors$prior_log_sigma0_sigma,
-    prior_log_sigma_slope_mu    = priors$prior_log_sigma_slope_mu,
-    prior_log_sigma_slope_sigma = priors$prior_log_sigma_slope_sigma
+    # Noise model: 0 = constant, 1 = additive + proportional
+    noise_model     = as.integer(noise_model == "add_prop"),
+    is_log_response = as.integer(isTRUE(is_log_response)),
+    prior_sigma_add_scale = priors$prior_sigma_add_scale,
+    prior_cv_scale        = priors$prior_cv_scale
   )
 
   # c-parameter priors differ by family

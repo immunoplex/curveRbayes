@@ -2,14 +2,14 @@
 # estimates, independent of the other samples, caller's RNG untouched.
 # Uses a synthetic posterior, so no CmdStan is needed.
 
-fake_fit <- function(S = 400, hetero = FALSE) {
+fake_fit <- function(S = 400, add_prop = FALSE) {
   set.seed(1)
   d <- list(`a[1]` = rnorm(S, 1.6, 0.05), `b[1]` = rnorm(S, 0.5, 0.02),
             `c_par[1]` = rnorm(S, 1.9, 0.04), `d[1]` = rnorm(S, 4.3, 0.03),
             sigma_obs = abs(rnorm(S, 0.05, 0.005)), nu = runif(S, 5, 30))
-  if (hetero) { d$log_sigma0 <- rnorm(S, -3, 0.1); d$log_sigma_slope <- rnorm(S, 0.2, 0.02) }
+  if (add_prop) { d$sigma_add <- abs(rnorm(S, 5, 0.5)); d$cv <- abs(rnorm(S, 0.08, 0.005)) }
   list(model_family = "logistic4", draws = d,
-       stan_data = list(use_heteroscedastic_noise = as.integer(hetero)))
+       stan_data = list(noise_model = as.integer(add_prop)))
 }
 smp <- data.frame(sampleid = paste0("s", 1:6), mfi = 10^c(1.8, 2.4, 3.0, 3.6, 4.1, 4.25))
 pred <- function(samples, seed, n_draws = 300, fit = fake_fit())
@@ -51,8 +51,8 @@ test_that("the grid is reproducible with a seed, and works without one", {
   expect_true(all(is.finite(pred(smp, seed = NULL)$pcov)))
 })
 
-test_that("heteroscedastic noise is seeded too", {
-  f <- fake_fit(hetero = TRUE)
+test_that("additive + proportional noise is seeded too", {
+  f <- fake_fit(add_prop = TRUE)
   expect_identical(pred(smp, 5, fit = f)[cols], pred(smp, 5, fit = f)[cols])
 })
 
