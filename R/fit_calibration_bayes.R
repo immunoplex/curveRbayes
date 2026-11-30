@@ -94,6 +94,13 @@
 #'   the cutoff). Default NULL: `p_below_cutoff` is `NA`. `p_below_lloq` /
 #'   `p_above_uloq` are always computed.
 #' @param run_loo Logical or NULL. Default NULL (auto).
+#' @param loo_tie_threshold Numeric or NULL. Default 4. LOO tie rule for
+#'   model selection: an eligible model within this many elpd of the best
+#'   eligible model, or within 2 standard errors of the paired difference, is
+#'   tied with it, and the tied model with the fewest parameters is chosen
+#'   (see [curveRcore::select_best_eligible()]). Differences in elpd below
+#'   about 4 are small and their standard error is unreliable (Sivula et al.
+#'   2022). NULL = pick the top elpd (the behaviour before 0.7.0).
 #' @param verbose Logical. Default FALSE.
 #'
 #' @return A `calibration_result_multiplate` object (from curveRcore).
@@ -136,6 +143,7 @@ fit_calibration_bayes <- function(standards,
                                   run_loo = NULL,
                                   persist_draws = FALSE,
                                   bayes_single_plate = FALSE,
+                                  loo_tie_threshold = 4,
                                   verbose = FALSE) {
 
   # ── 1. Validate inputs ── (unchanged)
@@ -197,6 +205,7 @@ fit_calibration_bayes <- function(standards,
           decision_cutoff = decision_cutoff,
           run_loo = run_loo, persist_draws = persist_draws,
           bayes_single_plate = FALSE,          # each recursion is a plain N_plates=1 fit
+          loo_tie_threshold = loo_tie_threshold,
           verbose = verbose
         )
         pcid <- names(r_i$plates)[1]            # 1-plate result; move population onto the plate
@@ -455,12 +464,28 @@ fit_calibration_bayes <- function(standards,
   }
 
   # ── 5c. Eligible model selection ──────────────────────────────────────────
+  # Tie rule: LOO scores that are not resolved from the best (within
+  # loo_tie_threshold elpd, or within 2 SE of the paired difference from the
+  # pointwise elpd) are virtual ties; the simplest tied model is chosen, so
+  # Monte Carlo noise does not pick between near-equal models.
+  loo_pointwise <- if (!is.null(loo_selection$loo_results))
+    lapply(loo_selection$loo_results, function(lo)
+      tryCatch(as.numeric(lo$pointwise[, "elpd_loo"]), error = function(e) NULL))
+  else NULL
   eligible_selection <- curveRcore::select_best_eligible(
     assessments      = assessments_global,
     ranking_scores   = loo_scores,
     criterion        = paste0(loo_selection$criterion, "+eligibility"),
-    higher_is_better = TRUE    # LOO elpd: higher is better
+    higher_is_better = TRUE,   # LOO elpd: higher is better
+    tie_threshold    = if (!is.null(loo_selection$loo_results)) loo_tie_threshold else NULL,
+    tie_pointwise    = loo_pointwise
   )
+  if (isTRUE(verbose) && !is.null(eligible_selection$tie_table) &&
+      !identical(eligible_selection$best_model_name, eligible_selection$best_by_score))
+    message(sprintf("  [selection] LOO tie: %s chosen over %s (simpler, elpd gap %.2f)",
+                    eligible_selection$best_model_name, eligible_selection$best_by_score,
+                    with(eligible_selection$tie_table,
+                         gap[model_name == eligible_selection$best_model_name])))
 
   # Preserve the LOO comparison and weights for downstream auditability
   eligible_selection$loo_comparison <- loo_selection$comparison

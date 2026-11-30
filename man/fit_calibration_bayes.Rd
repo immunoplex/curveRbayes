@@ -38,6 +38,7 @@ fit_calibration_bayes(
   run_loo = NULL,
   persist_draws = FALSE,
   bayes_single_plate = FALSE,
+  loo_tie_threshold = 4,
   verbose = FALSE
 )
 }
@@ -140,6 +141,14 @@ the cutoff). Default NULL: \code{p_below_cutoff} is \code{NA}. \code{p_below_llo
 \code{p_above_uloq} are always computed.}
 
 \item{run_loo}{Logical or NULL. Default NULL (auto).}
+
+\item{loo_tie_threshold}{Numeric or NULL. Default 4. LOO tie rule for
+model selection: an eligible model within this many elpd of the best
+eligible model, or within 2 standard errors of the paired difference, is
+tied with it, and the tied model with the fewest parameters is chosen
+(see \code{\link[curveRcore:select_best_eligible]{curveRcore::select_best_eligible()}}). Differences in elpd below
+about 4 are small and their standard error is unreliable (Sivula et al.
+2022). NULL = pick the top elpd (the behaviour before 0.7.0).}
 
 \item{verbose}{Logical. Default FALSE.}
 }

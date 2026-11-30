@@ -1,3 +1,22 @@
+# curveRbayes 0.7.0
+
+* **LOO tie rule (parsimony).** Model selection no longer lets Monte Carlo
+  noise choose between near-equal models. An eligible model within
+  `loo_tie_threshold` elpd (new argument, default 4) of the best eligible
+  model, or within 2 standard errors of the paired elpd difference, is tied
+  with it, and the tied model with the fewest parameters is chosen (then the
+  better elpd). Uses `curveRcore::select_best_eligible()`'s tie rule, so the
+  requirement is now curveRcore >= 0.10.0. The criterion label becomes
+  `LOO+eligibility+parsimony`; `selection$best_by_score`, `$tied_models` and
+  `$tie_table` record what the rule did. `loo_tie_threshold = NULL` restores
+  the top-elpd choice.
+* Why: on a simulated two-plate bead group the four eligible models' elpd
+  were within 0.7 of each other (far inside their standard errors), and the
+  winner flipped between logistic5 and loglogistic5 when only the units of
+  the concentration axis changed, moving back-calculated concentrations by up
+  to 0.45 log10 near the ends of the curve. Each model's own posterior moved
+  with the axis exactly as it should; only the choice was unstable.
+
 # curveRbayes 0.6.1
 
 * Requires curveRcore >= 0.9.0, which adds hook (prozone) detection and
