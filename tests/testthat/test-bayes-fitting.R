@@ -173,9 +173,15 @@ test_that("fit_calibration_bayes with LOO selects best model", {
 
   cr1 <- result$plates[["1"]]
 
-  # Criterion now reflects eligibility gating
-  expect_equal(cr1$selection$criterion, "LOO+eligibility")
+  # Criterion reflects eligibility gating and the LOO tie rule (0.7.0)
+  expect_equal(cr1$selection$criterion, "LOO+eligibility+parsimony")
   expect_true(cr1$selection$best_model_name %in% c("logistic4", "gompertz4"))
+  tt <- cr1$selection$tie_table
+  expect_true(is.data.frame(tt))
+  expect_setequal(tt$model_name, cr1$selection$eligible_models)
+  expect_true(cr1$selection$best_model_name %in% cr1$selection$tied_models)
+  # both candidates have 4 parameters, so a tie never moves the choice off the top score
+  expect_identical(cr1$selection$best_model_name, cr1$selection$best_by_score)
   expect_equal(length(cr1$ensemble), 2)
 
   # Eligibility fields present
