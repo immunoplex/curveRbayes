@@ -4,10 +4,13 @@
 \alias{compile_stan_model}
 \title{Compile a curveRbayes Stan Model (Cached)}
 \usage{
-compile_stan_model(model_family = "logistic4")
+compile_stan_model(model_family = "logistic4", variant = "production")
 }
 \arguments{
 \item{model_family}{Character. One of the curveRcore model names.}
+
+\item{variant}{\code{"production"} (default), \code{"collapsed"} or \code{"medium"}: the
+group-scale form, see \code{\link[=group_scale_variant]{group_scale_variant()}}.}
 }
 \value{
 A \code{CmdStanModel} object.
