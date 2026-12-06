@@ -4,10 +4,13 @@
 \alias{stan_model_path}
 \title{Get Path to a curveRbayes Stan Model File}
 \usage{
-stan_model_path(model_family)
+stan_model_path(model_family, variant = c("production", "collapsed", "medium"))
 }
 \arguments{
 \item{model_family}{Character. One of the curveRcore model names.}
+
+\item{variant}{Group-scale form: \code{"production"}, \code{"collapsed"} or \code{"medium"}
+(see \code{\link[=group_scale_variant]{group_scale_variant()}}).}
 }
 \value{
 Absolute path to the \code{.stan} file.

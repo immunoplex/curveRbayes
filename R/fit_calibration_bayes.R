@@ -101,6 +101,13 @@
 #'   (see [curveRcore::select_best_eligible()]). Differences in elpd below
 #'   about 4 are small and their standard error is unreliable (Sivula et al.
 #'   2022). NULL = pick the top elpd (the behaviour before 0.7.0).
+#' @param group_scale_rule `"none"` (default) or `"plate_count"`. With
+#'   `"plate_count"` the hierarchical group scales depend on the number of plates
+#'   in the fit group: 1 plate fits a collapsed model with no group scales,
+#'   2 to `group_scale_max_plates` plates shrink the scales of a, d, b and c (log c)
+#'   to 0.3 x their prior, more plates use the production model. Fixes the
+#'   divergent transitions of small groups (see [group_scale_variant()]).
+#' @param group_scale_max_plates Integer. Default 5.
 #' @param verbose Logical. Default FALSE.
 #'
 #' @return A `calibration_result_multiplate` object (from curveRcore).
@@ -144,6 +151,8 @@ fit_calibration_bayes <- function(standards,
                                   persist_draws = FALSE,
                                   bayes_single_plate = FALSE,
                                   loo_tie_threshold = 4,
+                                  group_scale_rule = "none",
+                                  group_scale_max_plates = 5L,
                                   verbose = FALSE) {
 
   # ── 1. Validate inputs ── (unchanged)
@@ -206,6 +215,8 @@ fit_calibration_bayes <- function(standards,
           run_loo = run_loo, persist_draws = persist_draws,
           bayes_single_plate = FALSE,          # each recursion is a plain N_plates=1 fit
           loo_tie_threshold = loo_tie_threshold,
+          group_scale_rule = group_scale_rule,
+          group_scale_max_plates = group_scale_max_plates,
           verbose = verbose
         )
         pcid <- names(r_i$plates)[1]            # 1-plate result; move population onto the plate
@@ -277,6 +288,8 @@ fit_calibration_bayes <- function(standards,
       sdata, model_family = fam,
       chains = chains, warmup = warmup, sampling = sampling,
       adapt_delta = adapt_delta, seed = seed,
+      group_scale_rule = group_scale_rule,
+      group_scale_max_plates = group_scale_max_plates,
       verbose = verbose
     )
   }
@@ -589,6 +602,8 @@ fit_calibration_bayes <- function(standards,
       warmup             = warmup,
       sampling           = sampling,
       adapt_delta        = adapt_delta,
+      group_scale_rule   = group_scale_rule,
+      group_scale_variant = best_fit$group_scale_variant %||% "production",
       seed               = seed,
       compute_all_grids  = compute_all_grids,
       noise_model        = noise_model,
@@ -634,6 +649,8 @@ fit_calibration_bayes <- function(standards,
     include_measurement_error = include_measurement_error,
     pcov_threshold     = pcov_threshold,
     decision_cutoff    = decision_cutoff,
+    group_scale_rule   = group_scale_rule,
+    group_scale_variant = best_fit$group_scale_variant %||% "production",
     timestamp          = Sys.time()
   )
 

@@ -1,3 +1,34 @@
+# curveRbayes 0.8.0
+
+* **Plate-count rule for the hierarchical group scales (opt-in).** New arguments
+  `group_scale_rule` (`"none"` default, or `"plate_count"`) and
+  `group_scale_max_plates` (default 5) on `fit_calibration_bayes()` and
+  `fit_bayes_single()`; new `group_scale_variant()` and a `variant` argument on
+  `compile_stan_model()` / `stan_model_path()`. With `"plate_count"` the form of
+  the hierarchy depends on the fit group's size: **1 plate** fits a collapsed
+  model with no plate-level scales (the plate's curve is the group mean, whose
+  prior is widened to the marginal SD); **2 to 5 plates** shrink the scales of
+  a, d, b and c (log c) to 0.3 x their production prior (log b and log c:
+  normal(0, 0.15)) and leave the asymmetry scale of the five-parameter families
+  as it was; **6 or more plates** use the production model. The default `"none"`
+  changes nothing. The form used is recorded in the result
+  (`meta$group_scale_rule`, `meta$group_scale_variant`). Ten new Stan files
+  (`hierarchical_<family>_collapsed.stan`, `_medium.stan`) are generated from the
+  production files by `data-raw/make_group_scale_variants.R`.
+* Why: with one plate the group scales cannot be identified and form a funnel
+  with the plate offsets. In simulation (logistic4, 60 one-plate groups) 59 of 60
+  production fits had divergent transitions (median 10.5) and took 48 s; the
+  collapsed model had none and took 3.2 s, with the same 95% interval coverage
+  (94.0% against 93.9%) and the same median (0.002 log10). At 2 to 5 plates
+  (160 fits) the medium form removed all divergences (production: 7 to 14 of 20
+  fits at 2 plates, 5 to 11 of 20 at 5 plates when plates differ more), with
+  coverage within 0.7 points. Across logistic5, loglogistic4, loglogistic5 and
+  gompertz4 (700 fits), divergent fits fell from 117 of 280 to 7 of 280.
+  Remaining: one-plate logistic5 and loglogistic5 groups still diverge in 2 and
+  1 of 10 fits (the asymmetry parameter itself is not identified by one plate).
+  Evidence: `dev/curve_ends_guides/FINDINGS_posterior_plan_steps0to2_2026-12-06.md`
+  in the I-SPI refactor repository.
+
 # curveRbayes 0.7.0
 
 * **LOO tie rule (parsimony).** Model selection no longer lets Monte Carlo

@@ -9,9 +9,13 @@
 #' Get Path to a curveRbayes Stan Model File
 #'
 #' @param model_family Character. One of the curveRcore model names.
+#' @param variant Group-scale form: `"production"`, `"collapsed"` or `"medium"`
+#'   (see [group_scale_variant()]).
 #' @return Absolute path to the `.stan` file.
 #' @keywords internal
-stan_model_path <- function(model_family) {
+stan_model_path <- function(model_family,
+                            variant = c("production", "collapsed", "medium")) {
+  variant <- match.arg(variant)
   fname <- switch(model_family,
                   logistic4    = "hierarchical_logistic4.stan",
                   logistic5    = "hierarchical_logistic5.stan",
@@ -20,7 +24,41 @@ stan_model_path <- function(model_family) {
                   gompertz4    = "hierarchical_gompertz4.stan",
                   stop("Unknown model_family: ", model_family)
   )
+  if (variant != "production")
+    fname <- sub(".stan", paste0("_", variant, ".stan"), fname, fixed = TRUE)
   system.file("stan", fname, package = "curveRbayes", mustWork = TRUE)
+}
+
+
+#' Which group-scale form a fit group of this size gets
+#'
+#' The hierarchical models give each plate-level curve parameter a group scale
+#' (between-plate SD). With few plates the scales are weakly or not identified
+#' and the sampler diverges (one plate: nearly every fit). The rule picks a form
+#' by the number of plates in the fit group:
+#' \itemize{
+#'   \item 1 plate: `"collapsed"`, no group scales (the plate curve is the group
+#'     mean, whose prior is widened to the marginal SD);
+#'   \item 2 to `max_plates` plates: `"medium"`, the scales of a, d, b and c
+#'     (log c) shrunk to 0.3 x their production prior; the asymmetry scale of
+#'     the five-parameter families is left at production;
+#'   \item more plates, or `rule = "none"`: `"production"`.
+#' }
+#' Evidence: simulation of 1 to 5 plates in all five families (see NEWS 0.8.0).
+#'
+#' @param n_plates Integer. Plates (curves) in the fit group.
+#' @param rule `"none"` (production form for every group) or `"plate_count"`.
+#' @param max_plates Integer. Largest group that still gets the medium form.
+#' @return One of `"production"`, `"collapsed"`, `"medium"`.
+#' @export
+group_scale_variant <- function(n_plates, rule = c("none", "plate_count"),
+                                max_plates = 5L) {
+  rule <- match.arg(rule)
+  if (rule == "none" || length(n_plates) != 1L || !is.finite(n_plates))
+    return("production")
+  if (n_plates <= 1L) return("collapsed")
+  if (n_plates <= max_plates) return("medium")
+  "production"
 }
 
 
@@ -30,14 +68,17 @@ stan_model_path <- function(model_family) {
 #' cmdstanr so subsequent calls are instant.
 #'
 #' @param model_family Character. One of the curveRcore model names.
+#' @param variant `"production"` (default), `"collapsed"` or `"medium"`: the
+#'   group-scale form, see [group_scale_variant()].
 #' @return A `CmdStanModel` object.
 #' @export
-compile_stan_model <- function(model_family = "logistic4") {
+compile_stan_model <- function(model_family = "logistic4",
+                               variant = "production") {
   if (!requireNamespace("cmdstanr", quietly = TRUE))
     stop("cmdstanr is required for curveRbayes. Install via:\n",
          "  install.packages('cmdstanr', repos = c('https://stan-dev.r-universe.dev', getOption('repos')))")
 
-  path <- stan_model_path(model_family)
+  path <- stan_model_path(model_family, variant)
   # stan_threads = TRUE enables within-chain parallelism: the model bodies
   # evaluate the likelihood through reduce_sum, which shards across TBB threads
   # when sampled with threads_per_chain > 1. At threads_per_chain = 1 it runs
@@ -61,10 +102,15 @@ compile_stan_model <- function(model_family = "logistic4") {
 #' @param max_treedepth Integer. Default 12.
 #' @param seed Integer or NULL.
 #' @param compiled_model Optional pre-compiled CmdStanModel.
+#' @param group_scale_rule `"none"` (default: production form) or
+#'   `"plate_count"`, see [group_scale_variant()]. Ignored when `compiled_model`
+#'   is given.
+#' @param group_scale_max_plates Integer. Largest fit group that gets the medium
+#'   form (default 5).
 #' @param verbose Logical.
 #'
 #' @return A named list with `model_family`, `fit`, `draws`,
-#'   `n_curves`, `stan_data`, `diagnostics`.
+#'   `n_curves`, `group_scale_variant`, `stan_data`, `diagnostics`.
 #'
 #' @export
 fit_bayes_single <- function(stan_data,
@@ -77,9 +123,13 @@ fit_bayes_single <- function(stan_data,
                              seed = NULL,
                              threads_per_chain = 1L,
                              compiled_model = NULL,
+                             group_scale_rule = "none",
+                             group_scale_max_plates = 5L,
                              verbose = FALSE) {
 
-  mod <- compiled_model %||% compile_stan_model(model_family)
+  gs_variant <- group_scale_variant(stan_data$N_plates, group_scale_rule,
+                                    group_scale_max_plates)
+  mod <- compiled_model %||% compile_stan_model(model_family, gs_variant)
 
   if (verbose) message("[fit_bayes] Sampling ", model_family,
                        " (", chains, " chains \u00d7 ", sampling, " draws) ...")
@@ -116,6 +166,7 @@ fit_bayes_single <- function(stan_data,
     fit          = mcmc_fit,
     draws        = draws,
     n_curves     = stan_data$N_plates,
+    group_scale_variant = gs_variant,
     stan_data    = stan_data,
     diagnostics  = diag
   )

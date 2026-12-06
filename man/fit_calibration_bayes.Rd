@@ -39,6 +39,8 @@ fit_calibration_bayes(
   persist_draws = FALSE,
   bayes_single_plate = FALSE,
   loo_tie_threshold = 4,
+  group_scale_rule = "none",
+  group_scale_max_plates = 5L,
   verbose = FALSE
 )
 }
@@ -149,6 +151,15 @@ tied with it, and the tied model with the fewest parameters is chosen
 (see \code{\link[curveRcore:select_best_eligible]{curveRcore::select_best_eligible()}}). Differences in elpd below
 about 4 are small and their standard error is unreliable (Sivula et al.
 2022). NULL = pick the top elpd (the behaviour before 0.7.0).}
+
+\item{group_scale_rule}{\code{"none"} (default) or \code{"plate_count"}. With
+\code{"plate_count"} the hierarchical group scales depend on the number of plates
+in the fit group: 1 plate fits a collapsed model with no group scales,
+2 to \code{group_scale_max_plates} plates shrink the scales of a, d, b and c (log c)
+to 0.3 x their prior, more plates use the production model. Fixes the
+divergent transitions of small groups (see \code{\link[=group_scale_variant]{group_scale_variant()}}).}
+
+\item{group_scale_max_plates}{Integer. Default 5.}
 
 \item{verbose}{Logical. Default FALSE.}
 }

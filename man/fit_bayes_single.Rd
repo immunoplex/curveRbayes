@@ -15,6 +15,8 @@ fit_bayes_single(
   seed = NULL,
   threads_per_chain = 1L,
   compiled_model = NULL,
+  group_scale_rule = "none",
+  group_scale_max_plates = 5L,
   verbose = FALSE
 )
 }
@@ -37,11 +39,18 @@ fit_bayes_single(
 
 \item{compiled_model}{Optional pre-compiled CmdStanModel.}
 
+\item{group_scale_rule}{\code{"none"} (default: production form) or
+\code{"plate_count"}, see \code{\link[=group_scale_variant]{group_scale_variant()}}. Ignored when \code{compiled_model}
+is given.}
+
+\item{group_scale_max_plates}{Integer. Largest fit group that gets the medium
+form (default 5).}
+
 \item{verbose}{Logical.}
 }
 \value{
 A named list with \code{model_family}, \code{fit}, \code{draws},
-\code{n_curves}, \code{stan_data}, \code{diagnostics}.
+\code{n_curves}, \code{group_scale_variant}, \code{stan_data}, \code{diagnostics}.
 }
 \description{
 Runs HMC/NUTS sampling for one model family across all curve_ids
