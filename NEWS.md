@@ -20,8 +20,8 @@
   production fits had divergent transitions (median 10.5) and took 48 s; the
   collapsed model had none and took 3.2 s, with the same 95% interval coverage
   (94.0% against 93.9%) and the same median (0.002 log10). At 2 to 5 plates
-  (160 fits) the medium form removed all divergences (production: 7 to 14 of 20
-  fits at 2 plates, 5 to 11 of 20 at 5 plates when plates differ more), with
+  (160 fits) the medium form removed all divergences (production: 10 and 14 of 20
+  fits at 2 plates at the usual and a doubled plate spread, 1 and 7 of 20 at 5 plates), with
   coverage within 0.7 points. Across logistic5, loglogistic4, loglogistic5 and
   gompertz4 (700 fits), divergent fits fell from 117 of 280 to 7 of 280.
   Remaining: one-plate logistic5 and loglogistic5 groups still diverge in 2 and
