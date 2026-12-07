@@ -1,3 +1,24 @@
+# curveRbayes 0.9.0
+
+* **Prior-based posterior for samples (opt-in).** New argument `posterior = TRUE`
+  on `fit_calibration_bayes()` calls `curveRcore::posterior_group()` once for the
+  fit group, after the per-plate sample predictions, using the draws of the
+  selected model, and adds the columns of `curveRcore::posterior_columns()`
+  (`post_mean`, `post_mean_below_lloq`, `post_q_lo`, `post_q_med`, `post_q_hi`,
+  `post_p_below_lloq`, `post_status`, `prior_source`, `prior_location`,
+  `prior_sd`, `prior_zero_prob`, `noise_factor`, `posterior_rule`) to each plate's
+  `samples`, beside the existing columns, which are unchanged. The prior (a
+  lognormal plus a fixed point mass at zero, default 5%) is fitted to the group's
+  own samples, or held fixed from `posterior_prior` (a stored record); with fewer
+  than `posterior_min_samples` samples (default 20) and no stored prior the
+  columns are `NA` with `prior_source = "none"`. A group noise factor widens the
+  intervals when the samples are noisier than the standards. The prior used is in
+  `meta$posterior_prior`, the rule version in `meta$posterior_rule`. Not available
+  with `bayes_single_plate = TRUE` and needs `is_log_independent = TRUE`. Default
+  `posterior = FALSE` changes nothing. Requires curveRcore >= 0.13.0.
+* Evidence: `dev/curve_ends_guides/PLAN_posterior_implementation_2026-12-07.md`
+  in the I-SPI refactor repository.
+
 # curveRbayes 0.8.0
 
 * **Plate-count rule for the hierarchical group scales (opt-in).** New arguments

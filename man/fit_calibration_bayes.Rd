@@ -41,6 +41,12 @@ fit_calibration_bayes(
   loo_tie_threshold = 4,
   group_scale_rule = "none",
   group_scale_max_plates = 5L,
+  posterior = FALSE,
+  posterior_zero_prob = 0.05,
+  posterior_prior = NULL,
+  posterior_min_samples = 20L,
+  posterior_fit_noise = TRUE,
+  posterior_n_draws = 300L,
   verbose = FALSE
 )
 }
@@ -160,6 +166,30 @@ to 0.3 x their prior, more plates use the production model. Fixes the
 divergent transitions of small groups (see \code{\link[=group_scale_variant]{group_scale_variant()}}).}
 
 \item{group_scale_max_plates}{Integer. Default 5.}
+
+\item{posterior}{Logical. Default FALSE. If TRUE, add prior-based posterior
+summaries for the samples (\code{post_mean}, \code{post_q_lo}, \code{post_q_med}, \code{post_q_hi},
+\code{post_p_below_lloq}, ...; see \code{\link[curveRcore:posterior_columns]{curveRcore::posterior_columns()}}) beside the
+existing columns, computed once for the fit group by
+\code{\link[curveRcore:posterior_group]{curveRcore::posterior_group()}}. The prior (a lognormal plus a point mass at
+zero) is fitted to the group's own samples, or taken from \code{posterior_prior}.
+Needs \code{is_log_independent = TRUE} and is not available with
+\code{bayes_single_plate = TRUE}. The prior used is returned in
+\code{meta$posterior_prior}.}
+
+\item{posterior_zero_prob}{Probability of exactly zero in the prior (fixed;
+default 0.05).}
+
+\item{posterior_prior}{NULL (fit the prior) or a list \code{location}, \code{sd}
+(log10 of dilution-corrected concentration) to hold fixed (a stored prior).}
+
+\item{posterior_min_samples}{Fewest samples in the group needed to fit a prior;
+below this and without \code{posterior_prior} the posterior columns are \code{NA}
+with \code{prior_source = "none"}.}
+
+\item{posterior_fit_noise}{Logical. Estimate the group noise factor.}
+
+\item{posterior_n_draws}{Number of curve draws used in the posterior.}
 
 \item{verbose}{Logical. Default FALSE.}
 }
