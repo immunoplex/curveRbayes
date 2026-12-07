@@ -6,3 +6,7 @@ inst/doc
 *.exe
 *.o
 *.so
+
+# local release/tag helper scripts
+release*.sh
+tag*.sh
