@@ -54,5 +54,17 @@ test_that("a small group with no stored prior gets the default prior", {
   r <- .fit(d, posterior = TRUE)
   s <- tidy_samples(r)
   expect_true(all(s$prior_source == "default")); expect_true(all(s$prior_sd == 2)); expect_true(any(s$post_status == "ok"))
-  expect_equal(r$meta$posterior_rule, "post-1.1")
+  expect_equal(r$meta$posterior_rule, curveRcore::POSTERIOR_RULE_VERSION)
+})
+
+test_that("a group with no LLOQ gets explicit no_lloq stamps instead of empty columns", {
+  mk <- function(n) { s <- data.frame(sampleid = seq_len(n), observed_response_fit = rnorm(n), dilution = 1); list(samples = s) }
+  plates <- list(`1` = mk(4), `2` = mk(3))
+  r <- curveRbayes:::.add_posterior_columns(plates, NULL, "logistic4", 1:2, c(`1` = NA_real_, `2` = NA_real_), 3.5, TRUE, "constant")
+  for (p in r$plates) {
+    expect_true(all(curveRcore::posterior_columns()$column %in% names(p$samples)))
+    expect_true(all(p$samples$post_status == "no_lloq")); expect_true(all(p$samples$prior_source == "none"))
+    expect_true(all(is.na(p$samples$post_q_med))); expect_true(all(p$samples$posterior_rule == curveRcore::POSTERIOR_RULE_VERSION))
+  }
+  expect_null(r$prior)
 })
