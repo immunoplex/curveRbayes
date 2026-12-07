@@ -80,7 +80,7 @@ test_that("build_stan_data carries the noise model, not the old switch", {
 test_that("no Stan model keeps the power-of-mean term", {
   stan_dir <- system.file("stan", package = "curveRbayes")
   files <- list.files(stan_dir, pattern = "[.]stan$", full.names = TRUE)
-  expect_length(files, 5L)
+  expect_length(files, 15L)   # 5 families x production, collapsed, medium (0.8.0)
   for (f in files) {
     txt <- paste(readLines(f, warn = FALSE), collapse = "\n")
     expect_false(grepl("log_sigma0|log_sigma_slope|use_heteroscedastic", txt), info = basename(f))

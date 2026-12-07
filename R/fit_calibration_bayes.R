@@ -110,6 +110,24 @@
 #' @param group_scale_max_plates Integer. Default 5.
 #' @param verbose Logical. Default FALSE.
 #'
+#' @param posterior Logical. Default FALSE. If TRUE, add prior-based posterior
+#'   summaries for the samples (`post_mean`, `post_q_lo`, `post_q_med`, `post_q_hi`,
+#'   `post_p_below_lloq`, ...; see [curveRcore::posterior_columns()]) beside the
+#'   existing columns, computed once for the fit group by
+#'   [curveRcore::posterior_group()]. The prior (a lognormal plus a point mass at
+#'   zero) is fitted to the group's own samples, or taken from `posterior_prior`.
+#'   Needs `is_log_independent = TRUE` and is not available with
+#'   `bayes_single_plate = TRUE`. The prior used is returned in
+#'   `meta$posterior_prior`.
+#' @param posterior_zero_prob Probability of exactly zero in the prior (fixed;
+#'   default 0.05).
+#' @param posterior_prior NULL (fit the prior) or a list `location`, `sd`
+#'   (log10 of dilution-corrected concentration) to hold fixed (a stored prior).
+#' @param posterior_min_samples Fewest samples in the group needed to fit a prior;
+#'   below this and without `posterior_prior` the posterior columns are `NA`
+#'   with `prior_source = "none"`.
+#' @param posterior_fit_noise Logical. Estimate the group noise factor.
+#' @param posterior_n_draws Number of curve draws used in the posterior.
 #' @return A `calibration_result_multiplate` object (from curveRcore).
 #'   Each per-plate `$selection` contains `$assessments`, `$eligible_models`,
 #'   and `$fallback` from the eligibility gating. Each per-plate
@@ -153,6 +171,12 @@ fit_calibration_bayes <- function(standards,
                                   loo_tie_threshold = 4,
                                   group_scale_rule = "none",
                                   group_scale_max_plates = 5L,
+                                  posterior = FALSE,
+                                  posterior_zero_prob = 0.05,
+                                  posterior_prior = NULL,
+                                  posterior_min_samples = 20L,
+                                  posterior_fit_noise = TRUE,
+                                  posterior_n_draws = 300L,
                                   verbose = FALSE) {
 
   # ── 1. Validate inputs ── (unchanged)
@@ -177,6 +201,14 @@ fit_calibration_bayes <- function(standards,
     noise_model <- "add_prop"
   }
   noise_model <- curveRcore::check_noise_model(noise_model)
+
+  if (isTRUE(posterior)) {
+    if (isTRUE(bayes_single_plate))
+      stop("posterior = TRUE is not available with bayes_single_plate = TRUE ",
+           "(the prior is fitted on the whole fit group).")
+    if (!isTRUE(is_log_independent))
+      stop("posterior = TRUE needs is_log_independent = TRUE.")
+  }
 
   # ── 1b. Bayesian single-plate (unpooled) mode ──────────────────────────────
   # When enabled, fit each plate independently (N_plates = 1, no cross-plate
@@ -631,6 +663,20 @@ fit_calibration_bayes <- function(standards,
     plates[[cid]] <- cr
   }
 
+  # ── 7b. Prior-based posterior for samples (opt-in), once per fit group ─────
+  posterior_prior_used <- NULL
+  if (isTRUE(posterior) && !is.na(best_name) && !is.null(best_fit)) {
+    lq_by <- vapply(names(plates), function(cid)
+      assessments_by_model[[best_name]][[cid]]$lloq %||% NA_real_, numeric(1))
+    top <- suppressWarnings(max(standards$concentration[is.finite(standards$concentration)]))
+    pr <- .add_posterior_columns(plates, best_fit, best_name, curve_ids, lq_by, top,
+            is_log_response, noise_model, zero_prob = posterior_zero_prob,
+            prior = posterior_prior, min_samples = posterior_min_samples,
+            fit_noise = posterior_fit_noise, n_draws = posterior_n_draws,
+            seed = seed %||% 1L)
+    plates <- pr$plates; posterior_prior_used <- pr$prior
+  }
+
   # ── 8. Build multiplate result ── (updated meta)
   multi_meta <- list(
     method             = "bayesian",
@@ -651,6 +697,9 @@ fit_calibration_bayes <- function(standards,
     decision_cutoff    = decision_cutoff,
     group_scale_rule   = group_scale_rule,
     group_scale_variant = best_fit$group_scale_variant %||% "production",
+    posterior          = isTRUE(posterior),
+    posterior_rule     = if (isTRUE(posterior)) curveRcore::POSTERIOR_RULE_VERSION else NULL,
+    posterior_prior    = posterior_prior_used,
     timestamp          = Sys.time()
   )
 
