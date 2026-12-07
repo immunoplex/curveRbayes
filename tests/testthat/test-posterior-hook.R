@@ -47,3 +47,12 @@ test_that("a stored prior is honoured and recorded", {
   s <- tidy_samples(r)
   expect_true(all(s$prior_source == "stored")); expect_true(all(s$prior_location == 2))
 })
+
+test_that("a small group with no stored prior gets the default prior", {
+  skip_if_no_cmdstanr(); skip_on_cran()
+  d <- .prep(1); d$samples <- d$samples[seq_len(8), ]
+  r <- .fit(d, posterior = TRUE)
+  s <- tidy_samples(r)
+  expect_true(all(s$prior_source == "default")); expect_true(all(s$prior_sd == 2)); expect_true(any(s$post_status == "ok"))
+  expect_equal(r$meta$posterior_rule, "post-1.1")
+})
