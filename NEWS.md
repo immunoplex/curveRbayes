@@ -1,3 +1,7 @@
+# curveRbayes 0.9.1
+
+* Requires curveRcore >= 0.14.0. With `posterior = TRUE`, a fit group with no stored prior (`posterior_prior = NULL`) and fewer than `posterior_min_samples` (20) usable samples now gets the wide default prior of `curveRcore::posterior_default_prior()` (location = LLOQ + 0.65, SD 2.0, log10; 5% at zero) with `prior_source = "default"`, instead of `prior_source = "none"` and no prior-based values. A group with enough samples still fits its own prior and a stored prior still wins. Evidence: `dev/curve_ends_guides/FINDINGS_fallback_prior_2026-12-07.md` in the I-SPI refactor repository.
+
 # curveRbayes 0.9.0
 
 * **Prior-based posterior for samples (opt-in).** New argument `posterior = TRUE`
