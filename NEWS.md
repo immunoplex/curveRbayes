@@ -1,3 +1,7 @@
+# curveRbayes 0.9.2
+
+* Requires curveRcore >= 0.14.1 (bounded prior fit, rule post-1.2). With `posterior = TRUE`, a fit group whose selected model has no LLOQ (the precision profile never meets the CV gate) now gets `post_status = "no_lloq"`, `prior_source = "none"` and `NA` posterior values in every sample row, with a message in the log. Before, the group was skipped with a warning and its rows had no posterior columns at all (26 of 136 fit groups of project 50 in the first run).
+
 # curveRbayes 0.9.1
 
 * Requires curveRcore >= 0.14.0. With `posterior = TRUE`, a fit group with no stored prior (`posterior_prior = NULL`) and fewer than `posterior_min_samples` (20) usable samples now gets the wide default prior of `curveRcore::posterior_default_prior()` (location = LLOQ + 0.65, SD 2.0, log10; 5% at zero) with `prior_source = "default"`, instead of `prior_source = "none"` and no prior-based values. A group with enough samples still fits its own prior and a stored prior still wins. Evidence: `dev/curve_ends_guides/FINDINGS_fallback_prior_2026-12-07.md` in the I-SPI refactor repository.

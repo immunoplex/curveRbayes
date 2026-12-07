@@ -30,7 +30,17 @@
   if (!any(has)) return(list(plates = plates, prior = NULL))
   lq <- stats::median(lloq_log10[names(plates)[has]], na.rm = TRUE)
   if (!is.finite(lq) || !is.finite(top_log10)) {
-    warning("posterior: no finite LLOQ or top standard; prior-based columns not computed.", call. = FALSE)
+    # No LLOQ for the selected model (the precision profile never meets the CV gate) or no top
+    # standard: the grid has no floor. Say so in every row instead of leaving the columns empty.
+    message("posterior: no finite LLOQ or top standard in this fit group; rows get post_status = 'no_lloq'.")
+    for (cid in names(plates)[has]) {
+      s <- plates[[cid]]$samples; n <- nrow(s); na <- rep(NA_real_, n)
+      plates[[cid]]$samples <- cbind(s, data.frame(
+        post_mean = na, post_mean_below_lloq = na, post_q_lo = na, post_q_med = na, post_q_hi = na,
+        post_p_below_lloq = na, post_status = rep("no_lloq", n), prior_source = rep("none", n),
+        prior_location = na, prior_sd = na, prior_zero_prob = na, noise_factor = na,
+        posterior_rule = rep(curveRcore::POSTERIOR_RULE_VERSION, n), stringsAsFactors = FALSE))
+    }
     return(list(plates = plates, prior = NULL))
   }
   grid <- curveRcore::posterior_grid(lq, top_log10)
